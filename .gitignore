@@ -22,3 +22,7 @@ docs/
 
 # 루트 CLAUDE.md는 docs/CLAUDE.md를 가리키는 링크 (docs/는 별도 로컬 저장소에서 관리)
 /CLAUDE.md
+
+# 운영 서버의 Nginx Proxy Manager 설정·HTTPS 인증서 (서버 이전 때 프로젝트 폴더에 놓임)
+data/
+letsencrypt/
