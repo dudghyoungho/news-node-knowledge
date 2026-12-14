@@ -20,8 +20,9 @@ SECRET_KEY = os.environ.get("SECRET_KEY", "django-insecure-default-key-for-dev")
 # 프로덕션에서는 반드시 False여야 합니다. (.env에서 DEBUG=0 설정)
 DEBUG = os.environ.get("DEBUG", "False") == "True"
 
-# 환경변수에서 호스트 목록을 가져오고, 없으면 기본값(로컬+서버IP+도메인)을 사용합니다.
-ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost 127.0.0.1 52.79.176.176 news.young-dev.link .young-dev.link").split()
+# 환경변수에서 호스트 목록을 가져오고, 없으면 기본값(로컬+도메인)을 사용합니다.
+# 서버 IP는 넣지 않는다: 접속은 도메인(NPM)으로만 하고, IP는 서버를 옮기면 바뀐다.
+ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost 127.0.0.1 news.young-dev.link .young-dev.link").split()
 
 
 # Application definition
@@ -210,8 +211,6 @@ CSRF_TRUSTED_ORIGINS = [
     "https://www.news.young-dev.link",
     "http://localhost:8000",            # 로컬 개발
     "http://127.0.0.1:8000",
-    "http://52.79.176.176",             # 서버 IP (HTTP)
-    "https://52.79.176.176",            # 서버 IP (HTTPS)
 ]
 
 # 2. CORS 허용 출처 (크롬 익스텐션 & 프론트엔드)

@@ -753,3 +753,67 @@ class EntityMappingTests(SimpleTestCase):
         self.assertEqual(nlp_utils.extract_entities("", region="KR"), {})
         with mock.patch.object(nlp_utils, "nlp_ko", None):
             self.assertEqual(nlp_utils.extract_entities("본문", region="KR"), {})
+
+
+# ---------------------------------------------------------------------------
+# [테-2] 배포·서버 이전 직후 점검 명령 (manage.py healthcheck)
+# ---------------------------------------------------------------------------
+from io import StringIO  # noqa: E402
+
+from django.core.management import call_command  # noqa: E402
+from django.core.management.base import CommandError  # noqa: E402
+
+from news.management.commands import healthcheck as healthcheck_cmd  # noqa: E402
+
+
+@override_settings(OPENAI_API_KEY="sk-test", SECRET_KEY="test-secret", DEBUG=False)
+class HealthcheckCommandTests(TestCase):
+    def run_cmd(self, *args):
+        out = StringIO()
+        call_command("healthcheck", *args, stdout=out)
+        return out.getvalue()
+
+    def test_quick_passes_on_migrated_db(self):
+        out = self.run_cmd("--quick")
+        self.assertIn("[OK  ] DB", out)
+        self.assertIn("[OK  ] 마이그레이션: 모두 적용됨", out)
+        self.assertIn("[WARN] RSS", out)          # 빈 테스트 DB: 경고일 뿐 실패가 아님
+        self.assertIn("이상 없음", out)
+
+    def test_pending_migration_fails_with_exit_code(self):
+        fake_plan = [(SimpleNamespace(app_label="news", name="9999_fake"), False)]
+        out = StringIO()
+        with mock.patch.object(healthcheck_cmd.MigrationExecutor, "migration_plan", return_value=fake_plan):
+            with self.assertRaises(CommandError):
+                call_command("healthcheck", "--quick", stdout=out)
+        self.assertIn("[FAIL] 마이그레이션: 적용 안 된 것 1개: news.9999_fake", out.getvalue())
+
+    def test_full_run_checks_spacy_and_embedding(self):
+        fake_model = SimpleNamespace(encode=lambda text: np.zeros(768))
+        with mock.patch("news.ai_service.get_local_model", return_value=fake_model):
+            out = self.run_cmd()
+        self.assertIn("[OK  ] spaCy", out)
+        self.assertIn("[OK  ] 임베딩: 768차원", out)
+
+    def test_wrong_embedding_dimension_fails(self):
+        fake_model = SimpleNamespace(encode=lambda text: np.zeros(384))
+        with mock.patch("news.ai_service.get_local_model", return_value=fake_model):
+            with self.assertRaises(CommandError):
+                self.run_cmd()
+
+    def test_openai_failure_is_detected(self):
+        with mock.patch("news.ai_service.get_completion", return_value=healthcheck_cmd.OPENAI_FAILURE_TEXT):
+            with self.assertRaises(CommandError):
+                self.run_cmd("--quick", "--openai")
+
+    @override_settings(DEBUG=True)
+    def test_debug_and_stale_rss_are_warnings_not_failures(self):
+        owner = get_user_model().objects.create_user(username="rss_owner")
+        Article.objects.create(
+            user=owner, url="https://news.example.com/old", title="old", source=Article.Source.RSS_CRAWLED,
+            created_at=dj_tz.now() - dj_tz.timedelta(days=10),
+        )
+        out = self.run_cmd("--quick")
+        self.assertIn("[WARN] 설정: DEBUG=True", out)
+        self.assertIn("3일 넘게 멈춤", out)
+        self.assertIn("[WARN] 데이터: 임베딩 없는 기사 1개", out)
