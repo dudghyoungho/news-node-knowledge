@@ -81,6 +81,9 @@ class Article(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # 기사가 실제로 발행된 시각 ([기-3]). RSS는 피드의 발행 시각, 직접 저장한 기사는 본문 메타데이터의 날짜(자정 기준).
+    # 알 수 없으면 비워 둔다(created_at으로 추정해 채우지 않음). 2026-12 이전에 저장된 기사는 비어 있다.
+    published_at = models.DateTimeField(null=True, blank=True, db_index=True, help_text="기사 발행 시각 (모르면 비움)")
 
     def __str__(self):
         return f"[{self.region}] {self.title}"

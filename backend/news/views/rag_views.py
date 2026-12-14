@@ -8,7 +8,6 @@ from ..throttles import AIThrottle
 
 # 서비스 로직 임포트
 from ..rag_service import (
-    find_connected_articles,
     review_past_knowledge, 
     recommend_external_articles, 
     recommend_mixed_portfolio
@@ -151,18 +150,6 @@ def article_bridge_view(request, article_id):
         }
 
     return Response(response_data)
-
-
-# ------------------------------------------------------------------
-# View 2: Context Recommendation (유사 기사)
-# ------------------------------------------------------------------
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def context_recommendation(request, article_id):
-    article = get_object_or_404(visible_articles(request.user), id=article_id)
-    # 비교 대상은 '요청한 사용자'의 서재 (기사 주인의 서재가 아님)
-    connections = find_connected_articles(article, request.user)
-    return Response(connections)
 
 
 # ------------------------------------------------------------------

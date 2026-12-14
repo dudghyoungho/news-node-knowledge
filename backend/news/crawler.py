@@ -3,7 +3,10 @@ import requests
 import trafilatura
 import random
 import json
+from datetime import datetime, time as dtime
+
 from bs4 import BeautifulSoup
+from django.utils import timezone
 from urllib.parse import urljoin
 
 from .url_safety import safe_get, UnsafeURLError
@@ -173,7 +176,8 @@ def _extract_general(url):
             return {
                 "title": title[:500],
                 "content": content,
-                "thumbnail_url": image_url
+                "thumbnail_url": image_url,
+                "published_date": data.get('date'),   # 'YYYY-MM-DD' 또는 None (trafilatura 메타데이터)
             }
 
         return None
@@ -226,3 +230,13 @@ def _extract_naver_specific(url):
         }
     except Exception:
         return None
+
+def parse_published_date(value):
+    """trafilatura가 준 'YYYY-MM-DD' 날짜를 그날 자정(settings.TIME_ZONE)의 aware datetime으로. 못 읽으면 None."""
+    if not value:
+        return None
+    try:
+        day = datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    return timezone.make_aware(datetime.combine(day, dtime.min))

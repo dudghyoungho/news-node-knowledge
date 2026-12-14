@@ -233,7 +233,6 @@ docker-compose up -d --build
 ├── extension/              # Chrome Extension
 │   ├── popup.html
 │   └── popup.js
-├── nginx/
 ├── docker-compose.prod.yml
 └── README.md
 

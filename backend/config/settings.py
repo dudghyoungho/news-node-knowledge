@@ -180,6 +180,32 @@ CACHES = {
     }
 }
 
+# [로깅] ([구-5])
+# 설정이 없으면 파이썬 기본값(WARNING 이상만 출력)이라 코드의 logger.info()가 하나도 보이지 않았다.
+# 표준 출력으로 내보내고, 수집·보관은 Docker 로그가 맡는다(서버의 로그 크기 제한은 scripts/setup_server.sh).
+# 예전 print()는 그대로 나오며, 새 코드는 logging.getLogger(__name__)을 쓴다.
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {"format": "[{asctime}] {levelname} {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "plain"},
+    },
+    "root": {"handlers": ["console"], "level": LOG_LEVEL},
+    "loggers": {
+        # 외부 라이브러리의 자세한 로그는 경고 이상만
+        "urllib3": {"level": "WARNING"},
+        "httpx": {"level": "WARNING"},
+        "httpx2": {"level": "WARNING"},          # OpenAI SDK v3가 요청마다 INFO를 남김
+        "openai": {"level": "WARNING"},
+        "huggingface_hub": {"level": "WARNING"},
+        "sentence_transformers": {"level": "WARNING"},
+    },
+}
+
 # [API Keys]
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
 NAVER_CLIENT_ID = os.environ.get("NAVER_CLIENT_ID")

@@ -322,10 +322,6 @@ class CrossUserIsolationTests(TestCase):
         r = self.client_for(self.alice).get(f"/api/news/articles/{self.rss_new.id}/bridge/")
         self.assertEqual(r.status_code, 200)
 
-    def test_context_recommendation_on_other_users_article_is_404(self, _llm):
-        r = self.client_for(self.alice).get(f"/api/news/rag/context/{self.bob_art.id}/")
-        self.assertEqual(r.status_code, 404)
-
     def test_portfolio_and_fallback_never_return_other_users_articles(self, _llm):
         from news.models import UserProfile
         UserProfile.objects.create(user=self.alice, embedding_user=vec(1))
@@ -464,10 +460,10 @@ class ThrottleTests(TestCase):
     def test_demo_visitors_have_separate_general_limits(self):
         with set_rates(user="2/hour"):
             a = self.client_for(self.demo, ip="198.51.100.1")
-            a.get("/api/news/rag/context/999999/"), a.get("/api/news/rag/context/999999/")
-            self.assertEqual(a.get("/api/news/rag/context/999999/").status_code, 429)
+            a.get("/api/news/graph/data/"), a.get("/api/news/graph/data/")
+            self.assertEqual(a.get("/api/news/graph/data/").status_code, 429)
             b = self.client_for(self.demo, ip="198.51.100.2")
-            self.assertEqual(b.get("/api/news/rag/context/999999/").status_code, 404)
+            self.assertEqual(b.get("/api/news/graph/data/").status_code, 200)
 
     # --- GPT 호출 API ------------------------------------------------------
     def test_ai_endpoint_hourly_limit(self):
@@ -588,7 +584,7 @@ class UnauthenticatedAccessTests(TestCase):
             ("post", "/api/news/summarize/"), ("post", "/api/news/save/"), ("post", "/api/news/logs/"),
             ("get", "/api/news/stats/"), ("get", "/api/news/graph/data/"),
             ("get", "/api/news/articles/1/bridge/"), ("get", "/api/news/rag/review/"),
-            ("get", "/api/news/rag/external/"), ("get", "/api/news/rag/context/1/"),
+            ("get", "/api/news/rag/external/"),
         ]
         for method, path in cases:
             with self.subTest(path=path):
@@ -817,3 +813,180 @@ class HealthcheckCommandTests(TestCase):
         self.assertIn("[WARN] 설정: DEBUG=True", out)
         self.assertIn("3일 넘게 멈춤", out)
         self.assertIn("[WARN] 데이터: 임베딩 없는 기사 1개", out)
+
+
+# ---------------------------------------------------------------------------
+# [버-9] 한국어 개체명 끝의 조사 떼기
+# ---------------------------------------------------------------------------
+class KoreanParticleTests(SimpleTestCase):
+    def test_strip_rules(self):
+        cases = [
+            ("서울에서", "nq+jca", "서울"),
+            ("삼성전자는", "nq", "삼성전자"),              # 태그가 놓쳐도 '는'은 뗀다
+            ("서울의", "nq", "서울"),
+            ("한국은행이", "nq+jxc", "한국은행"),
+            ("엔비디아가", "ncn+jca", "엔비디아"),
+            ("김정은이", "nq+jco", "김정은"),              # 조사는 하나만
+            ("경기도와", "nq+jcj", "경기도"),              # '도'는 떼지 않음
+            ("서울 세종대로에서", "ncn+ncn+jcm", "서울 세종대로"),
+            ("쿠팡을", "nq+jco", "쿠팡"),
+            # 그대로 두어야 하는 것
+            ("김정은", "nq", "김정은"),                    # 이름 끝 '은': 태그가 조사가 아니면 유지
+            ("에스케이", "nq+jxt", "에스케이"),            # '케'는 받침이 없어 '이'가 조사일 수 없음
+            ("카카오페이", "nq+jca", "카카오페이"),
+            ("제주도", "nq", "제주도"),
+            ("세종대로", "nq", "세종대로"),
+            ("미에", "nq", "미에"),                        # 떼면 한 글자만 남음
+            ("Nvidia", "", "Nvidia"),
+        ]
+        for text, tag, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(nlp_utils.strip_korean_particle(text, tag), expected)
+
+    def test_extract_entities_merges_forms_with_particles(self):
+        class Ent:
+            def __init__(self, text, label, tag):
+                self.text, self.label_, self._tag = text, label, tag
+
+            def __getitem__(self, i):
+                return SimpleNamespace(tag_=self._tag)
+
+        doc = SimpleNamespace(ents=[Ent("서울에서", "LC", "nq+jca"), Ent("서울", "LC", "nq"),
+                                    Ent("삼성전자는", "OG", "nq"), Ent("김정은이", "PS", "nq+jco")])
+        with mock.patch.object(nlp_utils, "nlp_ko", lambda text: doc):
+            self.assertEqual(nlp_utils.extract_entities("본문", region="KR"),
+                             {"GPE": ["서울"], "ORG": ["삼성전자"], "PERSON": ["김정은"]})
+
+    def test_english_entities_are_not_stripped(self):
+        doc = SimpleNamespace(ents=[SimpleNamespace(text="Sydney", label_="GPE")])
+        with mock.patch.object(nlp_utils, "nlp_en", lambda text: doc):
+            self.assertEqual(nlp_utils.extract_entities("text", region="AU"), {"GPE": ["Sydney"]})
+
+
+# ---------------------------------------------------------------------------
+# [기-3] 발행일, RSS 시간대, [기-1] RSS GPT 상한
+# ---------------------------------------------------------------------------
+import time as _time  # noqa: E402
+from datetime import datetime as _dt, timezone as _tz  # noqa: E402
+
+import feedparser  # noqa: E402
+
+from news import rss_tasks  # noqa: E402
+from news.crawler import parse_published_date  # noqa: E402
+
+
+def feed_entry(n, published=None):
+    entry = feedparser.FeedParserDict(link=f"https://news.example.com/rss/{n}", title=f"RSS 기사 {n}")
+    if published:
+        entry["published_parsed"] = _time.strptime(published, "%Y-%m-%d %H:%M:%S")
+    return entry
+
+
+class PublishedDateParsingTests(SimpleTestCase):
+    def test_feed_time_is_read_as_utc(self):
+        # 피드의 01:21:58 UTC는 한국 시각 10:21:58이다. 예전 코드는 이걸 한국 01:21:58로 저장했다(9시간 이름).
+        parsed = rss_tasks.parse_feed_time(feed_entry(1, "2026-02-11 01:21:58"))
+        self.assertEqual(parsed, _dt(2026, 2, 11, 1, 21, 58, tzinfo=_tz.utc))
+        self.assertEqual(dj_tz.localtime(parsed).strftime("%H:%M"), "10:21")
+
+    def test_feed_time_falls_back_to_updated_or_none(self):
+        entry = feed_entry(2)
+        self.assertIsNone(rss_tasks.parse_feed_time(entry))
+        entry["updated_parsed"] = _time.strptime("2026-03-01 00:00:00", "%Y-%m-%d %H:%M:%S")
+        self.assertEqual(rss_tasks.parse_feed_time(entry), _dt(2026, 3, 1, tzinfo=_tz.utc))
+
+    def test_page_date_becomes_local_midnight(self):
+        parsed = parse_published_date("2026-02-11")
+        local = dj_tz.localtime(parsed)
+        self.assertEqual((local.date().isoformat(), local.hour), ("2026-02-11", 0))
+        for bad in (None, "", "어제", "2026-13-40"):
+            self.assertIsNone(parse_published_date(bad))
+
+
+@mock.patch.object(rss_tasks.time, "sleep", lambda s: None)
+@mock.patch.object(rss_tasks, "extract_entities", return_value={})
+@mock.patch.object(rss_tasks, "get_final_url", side_effect=lambda url: url)
+@mock.patch.object(rss_tasks, "extract_article",
+                   side_effect=lambda url: {"title": f"제목 {url[-1]}", "content": "본문 " * 50, "thumbnail_url": None})
+@mock.patch.object(rss_tasks.requests, "get", return_value=SimpleNamespace(status_code=200, content=b""))
+@mock.patch.object(rss_tasks, "RSS_FEEDS", [{"name": "시험 피드", "url": "https://feed.example.com/rss",
+                                             "region": "KR", "category_base": "경제"}])
+class RssCollectorTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        get_user_model().objects.create_superuser("admin", password=None)
+
+    def collect(self, entries, **kwargs):
+        with mock.patch.object(rss_tasks.feedparser, "parse", return_value=SimpleNamespace(entries=entries)), \
+             mock.patch.object(rss_tasks, "classify_news", return_value={"category": "경제", "type": "FACT"}) as gpt:
+            added = rss_tasks.run_rss_collector(**kwargs)
+        return added, gpt
+
+    def test_published_at_comes_from_feed(self, *_):
+        self.collect([feed_entry(1, "2026-02-11 01:21:58"), feed_entry(2)])
+        dated = Article.objects.get(url="https://news.example.com/rss/1")
+        self.assertEqual(dated.published_at, _dt(2026, 2, 11, 1, 21, 58, tzinfo=_tz.utc))
+        self.assertEqual(dated.created_at, dated.published_at)
+        undated = Article.objects.get(url="https://news.example.com/rss/2")
+        self.assertIsNone(undated.published_at)                     # 모르면 비워 둔다
+        self.assertLess(dj_tz.now() - undated.created_at, dj_tz.timedelta(minutes=1))
+
+    def test_max_new_caps_gpt_calls(self, *_):
+        added, gpt = self.collect([feed_entry(n) for n in range(1, 6)], max_new=2)
+        self.assertEqual((added, gpt.call_count), (2, 2))
+        self.assertEqual(Article.objects.count(), 2)
+        # 다음 실행에서는 남은 기사부터 이어서 수집
+        added, gpt = self.collect([feed_entry(n) for n in range(1, 6)], max_new=2)
+        self.assertEqual((added, Article.objects.count()), (2, 4))
+
+
+class RssCommandTests(TestCase):
+    def test_fatal_error_exits_nonzero(self):
+        with mock.patch("news.management.commands.collect_rss.run_rss_collector", side_effect=RuntimeError("down")):
+            with self.assertRaises(CommandError):
+                call_command("collect_rss", "--max-new", "5", stdout=StringIO())
+
+    def test_max_new_is_passed(self):
+        with mock.patch("news.management.commands.collect_rss.run_rss_collector", return_value=3) as run:
+            out = StringIO()
+            call_command("collect_rss", "--max-new", "7", stdout=out)
+        run.assert_called_once_with(max_new=7)
+        self.assertIn("새 기사 3건", out.getvalue())
+
+
+class SummarizePublishedAtTests(TestCase):
+    URL = "https://news.example.com/a/published"
+
+    @mock.patch("news.views.article_views.summarize_stream", return_value=iter(["요약"]))
+    @mock.patch("news.views.article_views.extract_entities", return_value={})
+    @mock.patch("news.views.article_views.classify_news", return_value={"category": "IT/테크", "type": "FACT"})
+    @mock.patch("news.views.article_views.extract_article",
+                return_value={"title": "제목", "content": "본문 " * 50, "thumbnail_url": None,
+                              "published_date": "2026-02-10"})
+    def test_page_date_is_saved(self, *_):
+        cache.clear()
+        user = get_user_model().objects.create_user("pub_user")
+        c = APIClient()
+        c.force_authenticate(user)
+        with fake_dns(PUBLIC):
+            r = c.post("/api/news/summarize/", {"url": self.URL, "region": "KR"}, format="json")
+        b"".join(r.streaming_content)
+        art = Article.objects.get(user=user, url=self.URL)
+        self.assertEqual(dj_tz.localtime(art.published_at).date().isoformat(), "2026-02-10")
+
+
+class UpdateEntitiesCommandTests(TestCase):
+    def test_default_only_empty_and_all_recomputes(self):
+        owner = get_user_model().objects.create_user("ner_owner")
+        filled = Article.objects.create(user=owner, url="https://news.example.com/n1", title="a",
+                                        content="본문", entities={"ORG": ["삼성전자는"]})
+        empty = Article.objects.create(user=owner, url="https://news.example.com/n2", title="b",
+                                       content="본문", entities={})
+        with mock.patch("news.management.commands.update_entities.extract_entities",
+                        return_value={"ORG": ["삼성전자"]}):
+            call_command("update_entities", stdout=StringIO())
+            filled.refresh_from_db(); empty.refresh_from_db()
+            self.assertEqual((filled.entities, empty.entities), ({"ORG": ["삼성전자는"]}, {"ORG": ["삼성전자"]}))
+            call_command("update_entities", "--all", stdout=StringIO())
+            filled.refresh_from_db()
+            self.assertEqual(filled.entities, {"ORG": ["삼성전자"]})

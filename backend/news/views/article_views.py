@@ -10,7 +10,7 @@ from rest_framework import status
 # 모델 및 로직 임포트
 from ..models import Article, UserActionLog
 from ..recommendation import update_user_vector
-from ..crawler import extract_article
+from ..crawler import extract_article, parse_published_date
 from ..url_safety import validate_public_url, UnsafeURLError
 from ..throttles import SUMMARIZE_THROTTLES
 from ..ai_service import summarize_stream, get_embedding, classify_news
@@ -82,24 +82,20 @@ def summarize(request):
             extracted_entities = {}
 
         # 3. DB 임시 저장 (Pending 상태)
-        article, created = Article.objects.update_or_create(
-            user=request.user,
-            url=url,
-            defaults={
-                'title': crawled_data.get('title', '제목 없음'),
-                'content': crawled_data.get('content', ''),
-                'thumbnail_url': crawled_data.get('thumbnail_url'),
-                
-                'category': category,
-                'article_type': article_type, 
-                
-                # [New] 개체명 저장
-                'entities': extracted_entities,
-
-                'region': region,
-                'status': Article.Status.PENDING,
-            }
-        )
+        defaults = {
+            'title': crawled_data.get('title', '제목 없음'),
+            'content': crawled_data.get('content', ''),
+            'thumbnail_url': crawled_data.get('thumbnail_url'),
+            'category': category,
+            'article_type': article_type,
+            'entities': extracted_entities,   # 개체명
+            'region': region,
+            'status': Article.Status.PENDING,
+        }
+        published_at = parse_published_date(crawled_data.get('published_date'))
+        if published_at:   # 날짜를 못 읽었을 때 예전 값을 지우지 않는다
+            defaults['published_at'] = published_at
+        article, created = Article.objects.update_or_create(user=request.user, url=url, defaults=defaults)
 
         # 4. 스트리밍 함수 정의
         def stream_and_save():

@@ -4,7 +4,7 @@ import logging
 import re
 import html
 import random
-import numpy as np
+
 from datetime import timedelta
 from django.utils import timezone
 from django.conf import settings
@@ -135,51 +135,6 @@ def search_newsapi(keyword):
     except Exception as e:
         logger.error(f"NewsAPI Request Exception: {e}")
         return []
-
-# ---------------------------------------------------------
-# 3. [Feature] DB 내부 연관 기사 추천 (find_connected_articles)
-# ---------------------------------------------------------
-def find_connected_articles(target_article, user):
-    """
-    현재 읽는 기사와 유사한 내 서재의 기사를 찾습니다.
-    (같은 국가 region 기사끼리만 매칭)
-    """
-    if not target_article.embedding:
-        return []
-
-    # 요청한 사용자의 서재 + SAVED + 같은 Region (기사 주인의 서재를 보여주지 않음)
-    user_articles = Article.objects.filter(
-        user=user, 
-        status=Article.Status.SAVED,
-        region=target_article.region
-    ).exclude(id=target_article.id).exclude(embedding__isnull=True)
-
-    target_vec = np.array(target_article.embedding)
-    recommendations = []
-
-    for article in user_articles:
-        current_vec = np.array(article.embedding)
-        
-        # 코사인 유사도 계산
-        norm_a = np.linalg.norm(target_vec)
-        norm_b = np.linalg.norm(current_vec)
-        
-        if norm_a == 0 or norm_b == 0: continue
-        
-        similarity = np.dot(target_vec, current_vec) / (norm_a * norm_b)
-        
-        # 유사도 0.75 이상인 글만 추천
-        if similarity > 0.75: 
-            recommendations.append({
-                "id": article.id,
-                "title": article.title,
-                "similarity": round(float(similarity), 2),
-                "summary": article.summary
-            })
-    
-    # 유사도 높은 순 정렬 후 상위 3개 반환
-    recommendations.sort(key=lambda x: x['similarity'], reverse=True)
-    return recommendations[:3]
 
 # ---------------------------------------------------------
 # 4. [Feature] 과거 기사 복기 (review_past_knowledge)

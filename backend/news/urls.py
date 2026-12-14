@@ -32,7 +32,6 @@ urlpatterns = [
     path('articles/<int:article_id>/bridge/', rag_views.article_bridge_view, name='article-bridge'),
     path('rag/review/', rag_views.review_recommendation, name='rag_review'),
     path('rag/external/', rag_views.external_recommendation, name='rag_external'),
-    path('rag/context/<int:article_id>/', rag_views.context_recommendation, name='rag_context'),
 
     # 5. HTML 페이지 렌더링 (page_views)
     path('dashboard/', page_views.dashboard_page, name='dashboard'),
