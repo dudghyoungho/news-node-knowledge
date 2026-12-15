@@ -10,8 +10,6 @@ from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
 from rest_framework import status
 
-from django.shortcuts import render, redirect
-from django.contrib.auth import login
 
 from ..access import DASHBOARD_CODE_SECONDS, DEMO_USERNAME, issue_dashboard_code
 from ..throttles import AuthIPThrottle

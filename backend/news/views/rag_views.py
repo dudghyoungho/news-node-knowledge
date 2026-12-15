@@ -2,7 +2,6 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
-from ..models import Article
 from ..access import visible_articles
 from ..throttles import AIThrottle
 

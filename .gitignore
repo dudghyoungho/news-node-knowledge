@@ -26,3 +26,6 @@ docs/
 # 운영 서버의 Nginx Proxy Manager 설정·HTTPS 인증서 (서버 이전 때 프로젝트 폴더에 놓임)
 data/
 letsencrypt/
+
+# collectstatic 결과 (STATIC_ROOT = backend/static, 운영 web이 시작할 때마다 만듦)
+backend/static/

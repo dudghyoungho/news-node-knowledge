@@ -10,7 +10,7 @@ from django.utils import timezone
 # 모델 및 로직 임포트
 from django.db.models import Case, IntegerField, Value, When
 
-from ..models import Article, UserActionLog
+from ..models import UserActionLog
 from ..access import visible_articles
 from ..recommendation import update_user_vector
 from ..ai_service import get_embedding

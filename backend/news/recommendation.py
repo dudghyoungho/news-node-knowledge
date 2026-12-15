@@ -1,7 +1,4 @@
 import numpy as np
-from datetime import timedelta
-from django.utils import timezone
-from pgvector.django import CosineDistance
 from .models import UserProfile
 
 def update_user_vector(user, article_vector, weight=0.1):

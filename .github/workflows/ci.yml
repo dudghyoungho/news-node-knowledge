@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   lint:
-    name: 린트 (문법 오류·정의 안 된 이름)
+    name: 린트 (문법 오류·정의 안 된 이름·안 쓰는 import·빈 except)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -24,8 +24,9 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install ruff==0.17.7
-      # 실제 버그만 막는다: 문법 오류(E9), 잘못된 비교(F63), 문 위치 오류(F7), 정의 안 된 이름(F82)
-      - run: ruff check --select E9,F63,F7,F82 --output-format github backend build_extension.py
+      # 실제 버그: 문법 오류(E9), 잘못된 비교(F63), 문 위치 오류(F7), 정의 안 된 이름(F82)
+      # 정리 상태 유지: 안 쓰는 import(F401)·변수(F841), 재정의(F811), None/True 비교(E711, E712), 빈 except(E722)
+      - run: ruff check --select E9,F63,F7,F82,F401,F841,F811,E711,E712,E722 --output-format github backend build_extension.py
 
   test:
     name: 테스트 (운영과 같은 이미지 + pgvector)

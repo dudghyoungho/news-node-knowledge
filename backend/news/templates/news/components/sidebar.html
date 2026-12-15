@@ -20,5 +20,34 @@
             <span class="dot">·</span>
             <a href="/api/news/privacy/" target="_blank">Privacy</a>
         </div>
+        <!-- 내 데이터 내려받기·계정 삭제 ([기-6]) -->
+        <div class="footer-links">
+            <a href="/api/news/me/export/">내 데이터 내려받기</a>
+            <span class="dot">·</span>
+            <a href="#" id="delete-account-link">계정 삭제</a>
+        </div>
+        {% csrf_token %}
     </div>
 </div>
+<script>
+document.getElementById('delete-account-link').addEventListener('click', async (e) => {
+    e.preventDefault();
+    const typed = prompt('계정과 저장한 기사·읽기 기록이 모두 삭제되며 되돌릴 수 없습니다.\n계속하려면 DELETE를 입력하세요.');
+    if (typed !== 'DELETE') return;
+    const csrf = document.querySelector('.sidebar input[name=csrfmiddlewaretoken]').value;
+    const res = await fetch('/api/news/me/delete/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({ confirm: 'DELETE' })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('username');
+        alert(data.message || '삭제했습니다.');
+        window.location.href = '/';
+    } else {
+        alert(data.error || '삭제하지 못했습니다.');
+    }
+});
+</script>

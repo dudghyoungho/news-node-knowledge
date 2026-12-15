@@ -1,7 +1,7 @@
 # backend/news/serializers.py
 
 from rest_framework import serializers
-from .models import Article, UserActionLog # UserActionLog import 필수
+from .models import UserActionLog # UserActionLog import 필수
 
 # (기존 ArticleSerializer가 있다면 그 아래에 추가)
 

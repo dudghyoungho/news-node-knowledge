@@ -249,7 +249,7 @@ class UserActionLogAdmin(admin.ModelAdmin):
             
             clean_domain = domain.replace('www.', '')
             return format_html('<span style="color: #666; font-size: 11px;">{}</span>', clean_domain)
-        except:
+        except Exception:
             return "?"
     source_site_badge.short_description = "Source"
 

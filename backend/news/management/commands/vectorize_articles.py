@@ -1,8 +1,6 @@
-import torch
 from django.core.management.base import BaseCommand
 from news.ai_service import get_local_model
 from news.models import Article
-import time
 
 class Command(BaseCommand):
     help = '수집된 기사를 읽어서 PyTorch 모델로 벡터화하여 embedding_pytorch 필드에 저장합니다.'

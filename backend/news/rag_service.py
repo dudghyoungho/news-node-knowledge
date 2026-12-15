@@ -252,7 +252,7 @@ def review_past_knowledge(user, region='KR'):
         if comment and comment != COMPLETION_FAILURE_TEXT:   # 실패한 답은 오늘 하루 고정하지 않는다
             cache.set(cache_key, {"article_id": target.id, "comment": final_comment, "mode": selected_mode},
                       REVIEW_CACHE_SECONDS)
-    except Exception as e:
+    except Exception:
         # logger.error(f"복기 생성 실패: {e}")
         final_comment = "Do you remember this?" if region == 'AU' else "이 기사, 기억나시나요?"
     

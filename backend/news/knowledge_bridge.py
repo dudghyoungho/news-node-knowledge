@@ -1,7 +1,5 @@
 import logging
 from datetime import timedelta
-from django.utils import timezone
-from django.db.models import Q
 from pgvector.django import CosineDistance
 
 # UserActionLog를 포함하여 필요한 모델 임포트
@@ -182,7 +180,7 @@ def get_slot_a_origin(user, anchor, region, combined_user_ids):
 
     try:
         comment = get_completion_cached(prompt, system_role=system_role)
-    except:
+    except Exception:
         comment = "관련된 소식입니다." if region == 'KR' else "Related news."
 
     return {
@@ -280,7 +278,7 @@ def get_slot_b_verdict(user, anchor, region, combined_user_ids, exclude_ids):
 
     try:
         comment = get_completion_cached(prompt, system_role=system_role)
-    except:
+    except Exception:
         comment = "흥미로운 비교 기사입니다." if region == 'KR' else "Interesting comparison."
 
     return {

@@ -585,6 +585,7 @@ class UnauthenticatedAccessTests(TestCase):
             ("get", "/api/news/stats/"), ("get", "/api/news/graph/data/"),
             ("get", "/api/news/articles/1/bridge/"), ("get", "/api/news/rag/review/"),
             ("get", "/api/news/rag/external/"), ("post", "/api/news/auth/dashboard-code/"),
+            ("get", "/api/news/me/export/"), ("post", "/api/news/me/delete/"),
         ]
         for method, path in cases:
             with self.subTest(path=path):
@@ -1196,3 +1197,85 @@ class DashboardCodeTests(TestCase):
         r = browser.get(f"/api/news/dashboard/?token={self.token.key}&region=KR")
         self.assertEqual((r.status_code, r["Location"]), (302, "/api/news/dashboard/?region=KR"))
         self.assertEqual(browser.get(r["Location"]).status_code, 200)
+
+
+
+# ---------------------------------------------------------------------------
+# [기-6] 내 데이터 내려받기·계정 삭제
+# ---------------------------------------------------------------------------
+import json as _json  # noqa: E402
+
+from news.models import UserProfile as _UserProfile  # noqa: E402
+
+
+class AccountDataTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.me = User.objects.create_user("me_user", email="me@example.com")
+        cls.other = User.objects.create_user("other_user")
+        cls.admin = User.objects.create_superuser("rss_admin", password=None)
+        cls.demo = User.objects.create_user(DEMO_USERNAME)
+        Article.objects.create(user=cls.me, url="https://news.example.com/mine", title="내 기사", summary="요약",
+                               status=Article.Status.SAVED, embedding_pytorch=vec(1), content="본문")
+        Article.objects.create(user=cls.other, url="https://news.example.com/theirs", title="남의 기사")
+        cls.rss = Article.objects.create(user=cls.admin, url="https://news.example.com/rss", title="공용 RSS",
+                                         source=Article.Source.RSS_CRAWLED)
+        UserActionLog.objects.create(user=cls.me, article_url="https://news.example.com/mine", action="READ", dwell_time=30)
+        _UserProfile.objects.create(user=cls.me, embedding_user=vec(1))
+        _Token.objects.create(user=cls.me)
+
+    def setUp(self):
+        cache.clear()
+
+    def client_for(self, user):
+        c = APIClient()
+        c.force_authenticate(user)
+        return c
+
+    def test_export_contains_only_my_data_without_content_vectors_or_token(self):
+        r = self.client_for(self.me).get("/api/news/me/export/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("attachment;", r["Content-Disposition"])
+        data = _json.loads(r.content)
+        self.assertEqual(data["account"]["email"], "me@example.com")
+        self.assertEqual([a["title"] for a in data["articles"]], ["내 기사"])
+        self.assertEqual([l["action"] for l in data["reading_logs"]], ["READ"])
+        self.assertTrue(data["taste_profile"]["has_vector"])
+        raw = r.content.decode()
+        for secret in ("본문", "embedding", _Token.objects.get(user=self.me).key, "남의 기사"):
+            self.assertNotIn(secret, raw)
+
+    def test_delete_requires_confirm_word(self):
+        r = self.client_for(self.me).post("/api/news/me/delete/", {"confirm": "yes"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertTrue(get_user_model().objects.filter(pk=self.me.pk).exists())
+
+    def test_delete_removes_account_and_all_my_data_only(self):
+        r = self.client_for(self.me).post("/api/news/me/delete/", {"confirm": "DELETE"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["deleted"], {"articles": 1, "reading_logs": 1})
+        self.assertFalse(get_user_model().objects.filter(pk=self.me.pk).exists())
+        self.assertFalse(Article.objects.filter(url="https://news.example.com/mine").exists())
+        self.assertFalse(UserActionLog.objects.filter(article_url="https://news.example.com/mine").exists())
+        self.assertFalse(_UserProfile.objects.filter(user_id=self.me.pk).exists())
+        self.assertFalse(_Token.objects.filter(user_id=self.me.pk).exists())
+        # 남의 기사와 공용 RSS 기사는 그대로
+        self.assertTrue(Article.objects.filter(url="https://news.example.com/theirs").exists())
+        self.assertTrue(Article.objects.filter(pk=self.rss.pk).exists())
+
+    def test_demo_and_admin_accounts_cannot_be_deleted(self):
+        for user in (self.demo, self.admin):
+            with self.subTest(user=user.username):
+                r = self.client_for(user).post("/api/news/me/delete/", {"confirm": "DELETE"}, format="json")
+                self.assertEqual(r.status_code, 403)
+                self.assertTrue(get_user_model().objects.filter(pk=user.pk).exists())
+        self.assertTrue(Article.objects.filter(pk=self.rss.pk).exists())
+
+    def test_session_delete_needs_csrf_token(self):
+        from django.test import Client as _Client
+        browser = _Client(enforce_csrf_checks=True)
+        browser.force_login(self.me)
+        r = browser.post("/api/news/me/delete/", _json.dumps({"confirm": "DELETE"}), content_type="application/json")
+        self.assertEqual(r.status_code, 403)                        # CSRF 토큰 없이 다른 사이트가 지우게 할 수 없다
+        self.assertTrue(get_user_model().objects.filter(pk=self.me.pk).exists())

@@ -9,7 +9,8 @@ from .views import (
     data_views,
     rag_views,
     page_views,
-    log_views
+    log_views,
+    account_views,
 )
 
 urlpatterns = [
@@ -19,6 +20,9 @@ urlpatterns = [
     # 1-1. Demo Login
     path('auth/demo/', auth_views.demo_login, name='demo_login'),
     path('auth/dashboard-code/', auth_views.dashboard_code, name='dashboard_code'),
+    # 내 데이터 내려받기·계정 삭제 ([기-6])
+    path('me/export/', account_views.export_my_data, name='export_my_data'),
+    path('me/delete/', account_views.delete_my_account, name='delete_my_account'),
 
     # 2. 익스텐션 기능 (article_views)
     path('summarize/', article_views.summarize, name='summarize'), 

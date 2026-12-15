@@ -28,13 +28,27 @@ SERVER_URLS = {
 SRC_DIR = "extension_src"
 BUILD_ROOT = "extension_build"
 
-# 복사할 파일 목록 (manifest.json은 로직에서 따로 처리하므로 리스트에 있어도 덮어씌워짐)
+# manifest.json·config.js는 git 제외 파일이다(로컬에서 손댈 수 있게). 저장소만 받은 사람도 빌드할 수 있도록
+# 같은 내용의 *.template.* 파일을 커밋해 두고, 로컬 파일이 없으면 템플릿을 쓴다 ([구-6]).
+# 서버 주소와 OAuth client ID는 어느 쪽을 쓰든 아래에서 다시 넣으므로 결과가 같다.
+def source_file(name):
+    local = os.path.join(SRC_DIR, name)
+    if os.path.exists(local):
+        return local
+    stem, ext = os.path.splitext(name)
+    template = os.path.join(SRC_DIR, f"{stem}.template{ext}")
+    if os.path.exists(template):
+        print(f"ℹ️ {name} 파일이 없어 {os.path.basename(template)} 파일을 사용합니다.")
+        return template
+    print(f"❌ Error: {local}도 {template}도 없습니다.")
+    sys.exit(1)
+
+# 복사할 파일 목록 (manifest.json·config.js는 아래에서 값을 넣어 따로 만든다)
 FILES_TO_COPY = [
     "popup.html",
     "popup.js",
     "content_script.js",
     "background.js",
-    "config.js",
     "icons",
     "styles.css",
     "icon16.png",
@@ -74,7 +88,7 @@ def build(mode):
             shutil.copy2(src_path, dest_path)
 
     # 3. [핵심] config.js 수정 (환경 변수 주입)
-    config_src = os.path.join(SRC_DIR, "config.js")
+    config_src = source_file("config.js")
     config_dest = os.path.join(dest_dir, "config.js")
     
     # prod나 store나 서버 주소는 실제 서버(Lightsail)를 바라봐야 함
@@ -101,11 +115,7 @@ def build(mode):
     # 4. [핵심] manifest.json 수정 (OAuth Client ID 주입)
     # 개발용과 배포용 manifest가 따로 있다면 여기서 분기 가능하지만,
     # 보통 manifest.json 하나를 두고 ID만 바꿔치기 하는 것이 깔끔합니다.
-    manifest_src = os.path.join(SRC_DIR, "manifest.json")
-    
-    # 만약 dev용 manifest를 따로 쓰고 있었다면 그걸 base로 사용
-    if not os.path.exists(manifest_src) and os.path.exists(os.path.join(SRC_DIR, "manifest_dev.json")):
-        manifest_src = os.path.join(SRC_DIR, "manifest_dev.json")
+    manifest_src = source_file("manifest.json")
 
     manifest_dest = os.path.join(dest_dir, "manifest.json")
 
