@@ -130,6 +130,52 @@ class SafeGetTests(SimpleTestCase):
                 safe_get("https://news.example.com/loop")
 
 
+class SafeGetCookieTests(SimpleTestCase):
+    """리다이렉트 사이에 받은 쿠키를 다음 요청에 보낸다 (2026-12-15, 브런치).
+    브런치는 쿠키 없는 방문자를 자동 로그인 주소로 보냈다가 쿠키(b_s_a_l=1)를 심고 원래 글로 돌려보낸다.
+    쿠키를 버리면 같은 길을 계속 돌다 리다이렉트 상한에 걸려 본문을 못 가져왔다."""
+
+    @staticmethod
+    def sent_cookie(url, kwargs):
+        prepared = url_safety.requests.Request("GET", url, cookies=kwargs.get("cookies")).prepare()
+        return prepared.headers.get("Cookie") or ""
+
+    @staticmethod
+    def response(status, location=None, set_cookie=None, domain="news.example.com"):
+        resp = fake_response(status, location)
+        jar = url_safety.requests.cookies.RequestsCookieJar()
+        if set_cookie:
+            name, value = set_cookie.split("=")
+            jar.set(name, value, domain=domain, path="/")
+        resp.cookies = jar
+        return resp
+
+    def test_cookie_from_redirect_is_sent_back(self):
+        def fake_get(url, **kwargs):
+            if url.endswith("/post"):
+                if "b_s_a_l=1" in self.sent_cookie(url, kwargs):
+                    return self.response(200)
+                return self.response(302, "https://news.example.com/auth", set_cookie="b_s_a_l=1")
+            return self.response(302, "https://news.example.com/post")
+        with fake_dns(PUBLIC), mock.patch.object(url_safety.requests, "get", side_effect=fake_get) as get:
+            resp = safe_get("https://news.example.com/post", timeout=1)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(get.call_count, 3)
+
+    def test_cookie_is_not_sent_to_another_site(self):
+        dns = {"a.example.com": ["93.184.216.34"], "b.example.com": ["93.184.216.35"]}
+        seen = {}
+
+        def fake_get(url, **kwargs):
+            seen[url] = self.sent_cookie(url, kwargs)
+            if "a.example.com" in url:
+                return self.response(302, "https://b.example.com/x", set_cookie="secret=1", domain="a.example.com")
+            return self.response(200)
+        with fake_dns(dns), mock.patch.object(url_safety.requests, "get", side_effect=fake_get):
+            safe_get("https://a.example.com/start")
+        self.assertEqual(seen["https://b.example.com/x"], "")
+
+
 class CrawlerGuardTests(SimpleTestCase):
     def test_extract_article_returns_none_for_internal_url_without_request(self):
         with fake_dns({"db": ["172.18.0.3"]}), mock.patch.object(url_safety.requests, "get") as get:
@@ -1034,8 +1080,8 @@ from django.db import connection as _connection  # noqa: E402
 from django.test.utils import CaptureQueriesContext  # noqa: E402
 from pgvector.django import CosineDistance  # noqa: E402
 
+from news import graph_service  # noqa: E402
 from news.graph_service import nearest_semantic_pairs  # noqa: E402
-from news.views import data_views  # noqa: E402
 
 
 class KnowledgeGraphTests(TestCase):
@@ -1048,11 +1094,14 @@ class KnowledgeGraphTests(TestCase):
             v = centers[i % 3] + rng.normal(scale=0.6, size=768)   # 세 묶음 → 묶음 안에서는 가깝다
             Article.objects.create(
                 user=cls.user, url=f"https://news.example.com/g{i}", title=f"g{i}", status=Article.Status.SAVED,
-                category="경제" if i % 2 else "IT", embedding=v.tolist(),
+                category="경제" if i % 2 else "IT", embedding=v.tolist(), embedding_model=ai_service.EMBEDDING_MODEL,
                 entities={"ORG": ["삼성전자", "한국은행"]} if i < 3 else {},
             )
         Article.objects.create(user=cls.user, url="https://news.example.com/novec", title="no vector",
                                status=Article.Status.SAVED)
+        Article.objects.create(user=cls.user, url="https://news.example.com/rss-bg0", title="rss",
+                               source=Article.Source.RSS_CRAWLED, embedding=centers[0].tolist(),
+                               embedding_model=ai_service.EMBEDDING_MODEL)   # 배경 기사
 
     def setUp(self):
         cache.clear()
@@ -1065,7 +1114,7 @@ class KnowledgeGraphTests(TestCase):
         pairs = set()
         for a in qs:
             sims = qs.annotate(distance=CosineDistance("embedding", a.embedding)).exclude(id=a.id) \
-                     .filter(distance__lt=data_views.DISTANCE_THRESHOLD).order_by("distance")[:data_views.MAX_SEMANTIC_LINKS]
+                     .filter(distance__lt=graph_service.DISTANCE_THRESHOLD).order_by("distance")[:graph_service.MAX_SEMANTIC_LINKS]
             for s in sims:
                 if a.id < s.id:
                     pairs.add((a.id, s.id, round(1 - s.distance, 2)))
@@ -1079,7 +1128,7 @@ class KnowledgeGraphTests(TestCase):
                for l in links if l["type"] == "semantic"}
         self.assertTrue(new)                       # 시험 데이터에 실제로 연결이 생긴다
         self.assertEqual(new, self.old_semantic_pairs())
-        self.assertTrue(any(l["type"] == "shared_entity" for l in links))   # 다른 연결은 그대로
+        self.assertTrue(any(l["type"] == "mention" for l in links))   # 개체 연결도 있다 (2026-12-15 개체 노드로 바뀜)
 
     def test_query_count_does_not_grow_with_articles(self):
         def count():
@@ -1089,8 +1138,17 @@ class KnowledgeGraphTests(TestCase):
         before = count()
         for i in range(10):
             Article.objects.create(user=self.user, url=f"https://news.example.com/more{i}", title="more",
-                                   status=Article.Status.SAVED, embedding=vec(i + 3))
+                                   status=Article.Status.SAVED, embedding=vec(i + 3),
+                                   embedding_model=ai_service.EMBEDDING_MODEL)
+        Article.objects.create(user=self.user, url="https://news.example.com/rss-bg", title="rss",
+                               source=Article.Source.RSS_CRAWLED, embedding=vec(5),
+                               embedding_model=ai_service.EMBEDDING_MODEL)   # 배경 기사가 늘어도 같다
         self.assertEqual(count(), before)
+
+    def test_vectors_from_another_model_are_not_compared(self):
+        Article.objects.filter(user=self.user).update(embedding_model="old-model")
+        links = self.client.get("/api/news/graph/data/").json()["links"]
+        self.assertFalse([l for l in links if l["type"] in ("semantic", "background")])
 
     def test_helper_edge_cases(self):
         self.assertEqual(nearest_semantic_pairs([], 0.45), [])
@@ -1101,6 +1159,113 @@ class KnowledgeGraphTests(TestCase):
         [(a, b, d)] = nearest_semantic_pairs([(5, [1.0, 1.0]), (2, [2.0, 2.0])], 0.45)
         self.assertEqual((a, b), (2, 5))
         self.assertAlmostEqual(d, 0.0)
+
+
+class GraphEntityRuleTests(SimpleTestCase):
+    """그래프 개체 정리 규칙 (2026-12-15). 개체는 그래프의 주인공 노드가 되므로 잡음이 바로 보인다."""
+
+    def test_korean_and_english_names_merge(self):
+        for a, b in [("미국", "US"), ("미국", "United States"), ("트럼프", "Donald Trump"),
+                     ("삼성전자", "Samsung Electronics"), ("엔비디아", "NVIDIA")]:
+            self.assertEqual(graph_service.canonical_entity(a), graph_service.canonical_entity(b), (a, b))
+        self.assertNotEqual(graph_service.canonical_entity("삼성전자"), graph_service.canonical_entity("삼성물산"))
+
+    def test_media_names_are_dropped(self):
+        ranked = graph_service.rank_entities(
+            "반도체 수출 회복", "연합뉴스 KBS뉴스 YTN 기자가 전했다. 삼성전자가 반도체 수출을 늘렸다.",
+            {"ORG": ["연합뉴스", "KBS뉴스", "YTN", "삼성전자"]})
+        self.assertEqual([label for _, label, _ in ranked], ["삼성전자"])
+
+    def test_generic_place_kept_only_when_in_title(self):
+        body = "미국 정부와 한국 정부가 만났다. 엔비디아가 발표했다."
+        entities = {"GPE": ["미국", "한국"], "ORG": ["엔비디아"]}
+        self.assertEqual([l for _, l, _ in graph_service.rank_entities("엔비디아 신제품", body, entities)], ["엔비디아"])
+        self.assertIn("미국", [l for _, l, _ in graph_service.rank_entities("미국 대선 결과", body, entities)])
+
+    def test_title_and_frequency_beat_extraction_order(self):
+        # 예전 규칙: 개체를 인물→기관→장소로 이어 붙여 '앞 5개'만 씀 → 제목의 핵심 기관이 빠졌다
+        people = [f"사람{i}" for i in range(6)]
+        ranked = graph_service.rank_entities(
+            "SK하이닉스 HBM 증설", "SK하이닉스가 증설한다. SK하이닉스 관계자는 말했다. " + " ".join(people),
+            {"PERSON": people, "ORG": ["SK하이닉스"]})
+        self.assertEqual(ranked[0][1], "SK하이닉스")
+        self.assertLessEqual(len(ranked), graph_service.MAX_ENTITIES_PER_ARTICLE)
+
+    def test_bad_entity_json_is_ignored(self):
+        self.assertEqual(graph_service.rank_entities("t", "c", None), [])
+        self.assertEqual(graph_service.rank_entities("t", "c", {"_status": "done", "ORG": ["", 3]}), [])
+
+
+class GraphBackgroundTests(TestCase):
+    """내 기사(저장 + 읽은 공용 기사)와 공용 RSS 배경 기사의 분리 (2026-12-15)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.me = User.objects.create_user("graph_me")
+        cls.other = User.objects.create_user("graph_other")
+        cls.owner = User.objects.create_superuser("graph_rss_owner", password=None)
+
+        def art(user, n, v, **kw):
+            kw.setdefault("status", Article.Status.SAVED)
+            kw.setdefault("entities", {"ORG": ["삼성전자"]})
+            return Article.objects.create(user=user, url=f"https://news.example.com/bg{n}", title=f"삼성전자 기사 {n}",
+                                          content="삼성전자 " * 5, embedding=v,
+                                          embedding_model=ai_service.EMBEDDING_MODEL, **kw)
+        rss = dict(source=Article.Source.RSS_CRAWLED, status=Article.Status.PENDING)
+        cls.saved1 = art(cls.me, 1, vec(1))
+        cls.saved2 = art(cls.me, 2, vec(2))
+        cls.read_rss = art(cls.owner, 3, vec(3), **rss)          # 내가 읽은 공용 기사 → 내 기사
+        UserActionLog.objects.create(user=cls.me, article=cls.read_rss, article_url=cls.read_rss.url,
+                                     action=UserActionLog.ActionType.READ, dwell_time=60)
+        cls.near_rss = art(cls.owner, 4, vec(1), **rss)          # saved1과 같은 벡터 → 배경
+        cls.far_rss = art(cls.owner, 5, vec(99), **rss)          # 어느 내 기사와도 멀다 → 안 나옴
+        cls.others = art(cls.other, 6, vec(1))                   # 남의 저장 기사 → 절대 안 나옴
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+
+    def graph(self, query=""):
+        r = self.client.get("/api/news/graph/data/" + query)
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        return data, {n["id"]: n for n in data["nodes"]}
+
+    def test_mine_and_background_are_separated(self):
+        data, nodes = self.graph()
+        a = lambda obj: f"article_{obj.id}"
+        self.assertTrue(nodes[a(self.saved1)]["mine"])
+        self.assertTrue(nodes[a(self.read_rss)]["mine"])           # 읽은 공용 기사는 내 기사
+        self.assertFalse(nodes[a(self.near_rss)]["mine"])          # 가까운 공용 기사는 배경
+        self.assertNotIn(a(self.far_rss), nodes)
+        self.assertNotIn(a(self.others), nodes)
+        bg_links = [l for l in data["links"] if l["type"] == "background"]
+        self.assertIn((a(self.saved1), a(self.near_rss)), {(l["source"], l["target"]) for l in bg_links})
+        self.assertEqual(data["meta"]["mine"], 3)
+        self.assertEqual(data["meta"]["background"], 1)
+
+    def test_background_can_be_turned_off(self):
+        data, nodes = self.graph("?background=0")
+        self.assertFalse(any(not n.get("mine", True) for n in nodes.values() if n["kind"] == "article"))
+        self.assertEqual(data["meta"]["background"], 0)
+
+    def test_entity_node_links_my_articles_only(self):
+        data, nodes = self.graph()
+        [entity] = [n for n in nodes.values() if n["kind"] == "entity"]
+        self.assertEqual((entity["name"], entity["count"]), ("삼성전자", 3))
+        targets = {l["source"] for l in data["links"] if l["type"] == "mention"}
+        self.assertNotIn(f"article_{self.near_rss.id}", targets)  # 배경 기사는 개체에 연결하지 않는다
+
+    def test_days_filter_uses_when_i_read_it(self):
+        old = dj_tz.now() - dj_tz.timedelta(days=60)
+        Article.objects.filter(id=self.saved2.id).update(created_at=old)
+        _, nodes = self.graph("?days=30")
+        self.assertNotIn(f"article_{self.saved2.id}", nodes)
+        self.assertIn(f"article_{self.saved1.id}", nodes)
+        _, nodes = self.graph("?days=bad")                      # 잘못된 값은 전체 기간
+        self.assertIn(f"article_{self.saved2.id}", nodes)
 
 
 # ---------------------------------------------------------------------------

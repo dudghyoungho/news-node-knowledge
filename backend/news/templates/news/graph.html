@@ -1,6 +1,6 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
 <head>
     <meta charset="UTF-8">
     <title>My Knowledge Universe</title>
@@ -11,32 +11,43 @@
 </head>
 <body class="dark-theme">
 
-    <div class="controls">
-        <p>🖱️ Drag to move | 🔍 Scroll to zoom | ⭐ Click node</p>
-    </div>
-
     <div id="empty-message">
-        <h2>It's empty here... 🪐</h2>
-        <p>Stars will appear here when you save news summaries.</p>
+        <h2>아직 비어 있어요 🪐</h2>
+        <p>기사를 요약해 저장하면 여기에 지도가 그려집니다.</p>
     </div>
 
     <div id="graph-container"></div>
 
-    <div id="summary-modal" class="modal-overlay">
-        <div class="modal-content">
-            <div class="modal-header">
-                <div id="modal-title" class="modal-title">Article Title</div>
-                <button class="close-btn">×</button>
-            </div>
-            
-            <img id="modal-img" class="modal-img" src="" alt="Article Thumbnail">
+    <!-- 선택한 노드 정보 (개체: 그 개체가 나온 내 기사 목록 / 기사: 요약과 개체) -->
+    <aside id="detail-card" class="detail-card" hidden>
+        <button type="button" class="detail-close" aria-label="닫기">×</button>
+        <div id="detail-kicker" class="detail-kicker"></div>
+        <div id="detail-title" class="detail-title"></div>
+        <div id="detail-meta" class="detail-meta"></div>
+        <div id="detail-chips" class="detail-chips"></div>
+        <p id="detail-summary" class="detail-summary"></p>
+        <ul id="detail-list" class="detail-list"></ul>
+        <a id="detail-link" class="detail-link" target="_blank" rel="noopener noreferrer">원문 읽기 ↗</a>
+    </aside>
 
-            <div id="modal-summary" class="modal-body">
-                The summary will appear here...
+    <div class="graph-controls">
+        <div class="control-row">
+            <div class="segmented" id="period-filter" role="group" aria-label="기간">
+                <button type="button" data-days="" class="active">전체</button>
+                <button type="button" data-days="365">1년</button>
+                <button type="button" data-days="90">90일</button>
+                <button type="button" data-days="30">30일</button>
+                <button type="button" data-days="7">7일</button>
             </div>
-            <div class="modal-footer">
-                <button id="btn-go-article" class="btn-link">Read Original 🚀</button>
-            </div>
+            <label class="toggle"><input type="checkbox" id="toggle-background" checked> 공용 기사 배경</label>
+        </div>
+        <div class="legend">
+            <span><i class="dot mine"></i>내가 읽은 기사</span>
+            <span><i class="dot bg"></i>공용 기사(RSS)</span>
+            <span><i class="shape person"></i>인물</span>
+            <span><i class="shape org"></i>기관</span>
+            <span><i class="shape place"></i>장소</span>
+            <span id="graph-counts" class="counts"></span>
         </div>
     </div>
 

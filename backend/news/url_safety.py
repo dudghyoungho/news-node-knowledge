@@ -72,10 +72,16 @@ def safe_get(url, **kwargs):
     위험한 주소면 UnsafeURLError를 던진다.
     """
     kwargs.pop("allow_redirects", None)
+    # 리다이렉트 사이에 받은 쿠키를 다음 요청에 다시 보낸다(브라우저·requests 기본 동작과 같음).
+    # 쿠키 칸은 도메인별로 나뉘어 있어서 다른 사이트로는 가지 않는다.
+    # 브런치처럼 쿠키를 심고 원래 글로 돌려보내는 사이트가 쿠키 없이는 같은 길을 계속 돈다.
+    jar = requests.cookies.RequestsCookieJar()
+    jar.update(kwargs.pop("cookies", None) or {})
     current = url
     for _ in range(MAX_REDIRECTS + 1):
         validate_public_url(current)
-        response = requests.get(current, allow_redirects=False, **kwargs)
+        response = requests.get(current, allow_redirects=False, cookies=jar, **kwargs)
+        jar.update(getattr(response, "cookies", None) or {})
         if response.is_redirect or response.is_permanent_redirect:
             location = response.headers.get("Location")
             response.close()

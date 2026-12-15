@@ -1,249 +1,330 @@
+// graph.js — 지식 그래프 (2026-12-15 개편)
+// 노드: 내가 읽은 기사(주황) · 개체(인물/기관/장소, 모양으로 구분) · 공용 RSS 배경 기사(회색 작은 점)
+// 가독성: 마우스를 올리거나 누른 노드의 이웃만 진하게, 나머지는 흐리게. 라벨은 큰 개체와 확대했을 때만.
 document.addEventListener('DOMContentLoaded', () => {
     const elem = document.getElementById('graph-container');
     const emptyMsg = document.getElementById('empty-message');
-    
-    // 모달 관련 요소들
-    const modal = document.getElementById('summary-modal');
-    const modalTitle = document.getElementById('modal-title');
-    const modalImg = document.getElementById('modal-img');
-    const modalSummary = document.getElementById('modal-summary');
-    const btnGoArticle = document.getElementById('btn-go-article');
-    let currentLink = "";
-    let hoverNode = null;
+    const counts = document.getElementById('graph-counts');
+    const toggleBg = document.getElementById('toggle-background');
+    const periodButtons = document.querySelectorAll('#period-filter button');
 
-    // [핵심] Force Graph 초기화
+    const COLORS = {
+        mine: [246, 178, 107], bg: [138, 148, 166],
+        PERSON: [255, 143, 171], ORG: [116, 185, 255], GPE: [85, 239, 196],
+    };
+    const DIM = 0.12;               // 초점 밖 노드·선의 투명도 배율
+    const ALWAYS_LABEL = 12;        // 항상 이름을 보여 줄 큰 개체 수
+
+    const state = { days: '', background: true, data: null, focus: null, hover: null, neighbors: new Set(), labelled: new Set() };
+
+    const rgba = (rgb, a) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`;
+    const truncate = (text, n) => (text && text.length > n ? text.slice(0, n - 1) + '…' : text || '');
+    const endId = end => (typeof end === 'object' ? end.id : end);
+
+    // ---------------------------------------------------------------
+    // 그리기
+    // ---------------------------------------------------------------
+    function radius(node) {
+        if (node.kind === 'entity') return 5 + 3 * Math.sqrt(node.count);
+        return node.mine ? 5 : 2.4;
+    }
+
+    function inFocus(node) {
+        const center = state.hover || state.focus;
+        return !center || node === center || state.neighbors.has(node.id);
+    }
+
+    function nodeAlpha(node) {
+        const base = node.kind === 'article' && !node.mine ? 0.45 : 0.4 + 0.6 * (node.recency ?? 1);
+        return inFocus(node) ? Math.max(base, 0.35) : base * DIM;
+    }
+
+    function drawShape(node, ctx, r) {
+        ctx.beginPath();
+        if (node.kind === 'entity' && node.etype === 'ORG') {
+            const s = r * 1.7, c = r * 0.35;
+            ctx.roundRect ? ctx.roundRect(node.x - s / 2, node.y - s / 2, s, s, c) : ctx.rect(node.x - s / 2, node.y - s / 2, s, s);
+        } else if (node.kind === 'entity' && node.etype === 'GPE') {
+            ctx.moveTo(node.x, node.y - r * 1.2); ctx.lineTo(node.x + r * 1.2, node.y);
+            ctx.lineTo(node.x, node.y + r * 1.2); ctx.lineTo(node.x - r * 1.2, node.y); ctx.closePath();
+        } else {
+            ctx.arc(node.x, node.y, r, 0, 2 * Math.PI);
+        }
+    }
+
+    function drawLabel(node, ctx, scale, text, color, bold) {
+        const size = Math.max(10, Math.min(14, (node.kind === 'entity' ? 11 + node.count : 11))) / scale;
+        ctx.font = `${bold ? '600 ' : ''}${size}px 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif`;
+        const w = ctx.measureText(text).width;
+        const y = node.y + radius(node) * (node.kind === 'entity' ? 1.25 : 1) + size * 0.95;
+        ctx.fillStyle = 'rgba(10, 13, 17, 0.72)';
+        ctx.fillRect(node.x - w / 2 - 3 / scale, y - size * 0.62, w + 6 / scale, size * 1.24);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = color;
+        ctx.fillText(text, node.x, y);
+    }
+
+    function paintNode(node, ctx, scale) {
+        const r = radius(node);
+        const a = nodeAlpha(node);
+        const rgb = node.kind === 'entity' ? COLORS[node.etype] || COLORS.ORG : (node.mine ? COLORS.mine : COLORS.bg);
+        const center = state.hover || state.focus;
+
+        drawShape(node, ctx, r);
+        ctx.fillStyle = rgba(rgb, a);
+        ctx.fill();
+        if (node === center) {
+            ctx.lineWidth = 2 / scale; ctx.strokeStyle = '#fff'; ctx.stroke();
+        } else if (node.kind === 'entity') {
+            ctx.lineWidth = 1 / scale; ctx.strokeStyle = rgba([10, 13, 17], 0.8); ctx.stroke();
+        }
+
+        // 라벨: 큰 개체는 항상, 나머지는 확대하거나 초점 안에 있을 때만
+        if (node.kind === 'entity') {
+            if (state.labelled.has(node.id) || scale > 1.4 || (center && inFocus(node))) {
+                drawLabel(node, ctx, scale, node.name, rgba(rgb, inFocus(node) ? 1 : 0.35), true);
+            }
+        } else if (node.mine) {
+            if (node === center || (center && inFocus(node) && scale > 0.9) || scale > 2.4) {
+                drawLabel(node, ctx, scale, truncate(node.name, 26), rgba([255, 255, 255], inFocus(node) ? 0.95 : 0.3), false);
+            }
+        } else if (node === center) {
+            drawLabel(node, ctx, scale, truncate(node.name, 26), '#cfd6de', false);
+        }
+    }
+
+    function paintLink(link, ctx, scale) {
+        const center = state.hover || state.focus;
+        const touches = center && (link.source === center || link.target === center);
+        const faded = center && !touches;
+        let rgb, alpha, width, dash = null;
+        if (link.type === 'mention') { rgb = [220, 226, 232]; alpha = 0.16; width = 1; }
+        else if (link.type === 'semantic') { rgb = COLORS.mine; alpha = 0.45; width = 1.4; dash = [4, 3]; }
+        else { rgb = COLORS.bg; alpha = 0.14; width = 0.8; }
+        if (touches) alpha = Math.min(0.9, alpha * 3.5);
+        if (faded) alpha *= DIM;
+
+        ctx.beginPath();
+        ctx.moveTo(link.source.x, link.source.y);
+        ctx.lineTo(link.target.x, link.target.y);
+        ctx.strokeStyle = rgba(rgb, alpha);
+        ctx.lineWidth = width / scale;
+        if (dash) ctx.setLineDash(dash.map(v => v / scale));
+        ctx.stroke();
+        if (dash) ctx.setLineDash([]);
+    }
+
+    // ---------------------------------------------------------------
+    // 그래프 초기화
+    // ---------------------------------------------------------------
     const Graph = ForceGraph()(elem)
-        .backgroundColor('rgba(0,0,0,0)') 
-        .width(window.innerWidth)         
-        .height(window.innerHeight)       
+        .backgroundColor('rgba(0,0,0,0)')
+        .width(window.innerWidth)
+        .height(window.innerHeight)
         .nodeId('id')
-        .nodeLabel('') 
-        .nodeVal('val')
-        
-        .linkCanvasObject((link, ctx, globalScale) => {
-            if (globalScale < 0.5 && link.type === 'category') return;
-
-            const isConnectedToHover = hoverNode && (link.source === hoverNode || link.target === hoverNode);
-            
-            ctx.beginPath();
-            ctx.moveTo(link.source.x, link.source.y);
-            ctx.lineTo(link.target.x, link.target.y);
-            
-            let baseWidth = 2;
-            if (link.type === 'semantic') baseWidth = 4; 
-            else if (link.type === 'entity' || link.type === 'shared_entity') baseWidth = 2.5; 
-            else baseWidth = 2; 
-
-            ctx.lineWidth = baseWidth / globalScale;
-            ctx.shadowBlur = 0;
-
-            if (link.type === 'category' || !link.type) {
-                ctx.strokeStyle = isConnectedToHover ? '#74b9ff' : 'rgba(116, 185, 255, 0.4)'; 
-                if(isConnectedToHover) { ctx.shadowColor = '#74b9ff'; ctx.shadowBlur = 8; }
-            } 
-            else if (link.type === 'semantic') {
-                ctx.strokeStyle = isConnectedToHover ? '#ff7675' : 'rgba(250, 177, 160, 0.7)'; // 불투명도 0.7로 진하게
-                if(isConnectedToHover) { ctx.shadowColor = '#ff7675'; ctx.shadowBlur = 12; }
-                // 굵직한 긴 점선 패턴 (Dash: 8, Gap: 6)
-                ctx.setLineDash([8 / globalScale, 6 / globalScale]);
-            }
-            else if (link.type === 'entity' || link.type === 'shared_entity') {
-                // ③ 개체명(NER): 밝은 초록/민트 (짧고 촘촘한 점선)
-                ctx.strokeStyle = isConnectedToHover ? '#00b894' : 'rgba(85, 239, 196, 0.7)'; // 불투명도 0.7로 진하게
-                if(isConnectedToHover) { ctx.shadowColor = '#00b894'; ctx.shadowBlur = 12; }
-                // 촘촘한 도트 느낌의 패턴 (Dash: 3, Gap: 3)
-                ctx.setLineDash([3 / globalScale, 3 / globalScale]); 
-            }
-
-            ctx.stroke();
-            ctx.setLineDash([]); // 다른 선에 영향 주지 않게 점선 초기화
-            ctx.shadowBlur = 0;
-
-            // (만약 선 위에 라벨을 띄우는 shared_entity 방식을 사용 중이라면 아래 로직이 작동합니다)
-            if (link.type === 'shared_entity' && link.label && globalScale > 0.8) {
-                const midX = (link.source.x + link.target.x) / 2;
-                const midY = (link.source.y + link.target.y) / 2;
-                
-                const fontSize = 10 / globalScale;
-                ctx.font = `bold ${fontSize}px Sans-Serif`;
-                const textWidth = ctx.measureText(link.label).width;
-                
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-                ctx.fillRect(midX - textWidth/2 - 4/globalScale, midY - fontSize/2 - 4/globalScale, textWidth + 8/globalScale, fontSize + 8/globalScale);
-                
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillStyle = isConnectedToHover ? '#00b894' : '#55efc4';
-                ctx.fillText(link.label, midX, midY);
-            }
+        .nodeLabel('')
+        .nodeRelSize(1)
+        .nodeVal(node => radius(node) ** 2)
+        .nodeCanvasObject(paintNode)
+        .nodePointerAreaPaint((node, color, ctx) => {
+            ctx.fillStyle = color;
+            ctx.beginPath(); ctx.arc(node.x, node.y, Math.max(radius(node), 4) + 2, 0, 2 * Math.PI); ctx.fill();
         })
-        
-        // --------------------------------------------------
-        // [디자인] 노드 스타일링: 그룹별 색상 및 발광 효과
-        // --------------------------------------------------
-        .nodeCanvasObject((node, ctx, globalScale) => {
-            const SHOW_NODE_THRESHOLD = 0.6;
-            const isCategory = (node.group === 2);
-            const isEntity = (node.group === 3); // 개체명 노드 판별
-            const isHover = (node === hoverNode);
-            const radius = Math.sqrt(node.val) * 6;
-
-            if (!isCategory && !isEntity && !isHover && globalScale < SHOW_NODE_THRESHOLD) return;
-
-            // 1. 발광(Glow) 효과 그리기
-            if (isCategory || isEntity || isHover) {
-                ctx.beginPath();
-                ctx.arc(node.x, node.y, radius + 4, 0, 2 * Math.PI);
-                
-                if (isCategory) ctx.fillStyle = 'rgba(116, 185, 255, 0.2)'; // 파랑
-                else if (isEntity) ctx.fillStyle = 'rgba(85, 239, 196, 0.2)'; // 초록
-                else ctx.fillStyle = 'rgba(250, 177, 160, 0.2)'; // 빨강(기사)
-                
-                ctx.fill();
-            }
-
-            // 2. 노드 본체 그리기
-            ctx.beginPath();
-            ctx.arc(node.x, node.y, radius, 0, 2 * Math.PI);
-            
-            if (node.imgObj && (globalScale > SHOW_NODE_THRESHOLD || isHover)) {
-                ctx.save();
-                ctx.clip();
-                ctx.drawImage(node.imgObj, node.x - radius, node.y - radius, radius * 2, radius * 2);
-                ctx.restore();
-                
-                // 테두리 링
-                ctx.beginPath();
-                ctx.arc(node.x, node.y, radius, 0, 2 * Math.PI);
-                ctx.strokeStyle = '#fab1a0';
-                ctx.lineWidth = 2 / globalScale;
-                ctx.stroke();
-            } else {
-                // [기본 노드] 그라데이션 원형
-                const gradient = ctx.createRadialGradient(node.x, node.y, 0, node.x, node.y, radius);
-                if (isCategory) {
-                    gradient.addColorStop(0, '#74b9ff'); gradient.addColorStop(1, '#0984e3');
-                } else if (isEntity) {
-                    gradient.addColorStop(0, '#55efc4'); gradient.addColorStop(1, '#00b894'); // 민트/초록
-                } else {
-                    gradient.addColorStop(0, '#fab1a0'); gradient.addColorStop(1, '#e17055');
-                }
-                ctx.fillStyle = gradient;
-                ctx.fill();
-            }
-
-            // 3. 텍스트 라벨 그리기
-            const shouldShowText = isCategory || isEntity || isHover || (globalScale > 1.2);
-            if (shouldShowText) {
-                const label = node.name;
-                const fontSize = (isHover ? 14 : (isEntity ? 10 : 12)) / globalScale; // 개체명은 글씨를 약간 작게
-                ctx.font = `${(isCategory || isEntity) ? 'bold' : ''} ${fontSize}px Sans-Serif`;
-                
-                const textWidth = ctx.measureText(label).width;
-                const bckgDimensions = [textWidth + fontSize, fontSize * 1.4];
-                const textX = node.x; const textY = node.y + radius + fontSize/2 + 6;
-
-                // 텍스트 배경 (가독성 확보)
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
-                if (isEntity) ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'; // 개체명 배경은 살짝 투명하게
-
-                ctx.fillRect(textX - bckgDimensions[0]/2, textY - bckgDimensions[1]/2, bckgDimensions[0], bckgDimensions[1]);
-
-                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                
-                // 글씨 색상
-                if (isCategory) ctx.fillStyle = '#74b9ff';
-                else if (isEntity) ctx.fillStyle = '#55efc4';
-                else ctx.fillStyle = '#fff';
-                
-                ctx.fillText(label, textX, textY);
-            }
+        .linkCanvasObject(paintLink)
+        .linkCanvasObjectMode(() => 'replace')
+        .autoPauseRedraw(false)
+        // 배치를 먼저 계산해 두고(화면에 그리기 전) 조금만 더 움직인다. 처음부터 자리 잡은 지도가 보인다
+        .warmupTicks(300)
+        .cooldownTicks(80)
+        // 배치가 끝난 뒤 한 번만 화면에 맞춘다 (일찍 맞추면 노드가 퍼지기 전이라 너무 확대된다)
+        .onEngineStop(() => {
+            if (state.needFit) { state.needFit = false; fit(); }
         })
         .onNodeHover(node => {
             elem.style.cursor = node ? 'pointer' : null;
-            hoverNode = node || null;
+            state.hover = node || null;
+            updateNeighbors();
         })
-        .onNodeClick(node => {
-            if (node.group === 1) {
-                openModal(node); // 기사 노드 클릭 시 모달 오픈
-            } else {
-                // 카테고리/개체명 노드 클릭 시 해당 노드 중심으로 확대 이동
-                Graph.centerAt(node.x, node.y, 1000);
-                Graph.zoom(4, 2000);
-            }
-        })
-        // --------------------------------------------------
-        // [물리 엔진] 노드간 거리 최적화 (거미줄 방지)
-        // --------------------------------------------------
-        .d3Force('link', d3.forceLink().id(d => d.id).distance(link => {
-            // 1. 벡터 유사도(Semantic) 거리
-            // 서로 다른 카테고리 간의 연결이므로 거리를 멀리 둡니다. (기본 180)
-            // 숫자를 키우면(예: 250) 빨간 점선이 팽팽해지며 두 노드가 더 멀어집니다.
-            if (link.type === 'semantic') return 180; 
+        .onNodeClick(node => select(node))
+        .onBackgroundClick(() => select(null))
+        .d3Force('link', d3.forceLink().id(d => d.id)
+            .distance(l => (l.type === 'background' ? 26 : l.type === 'semantic' ? 90 : 70))
+            .strength(l => (l.type === 'background' ? 0.6 : l.type === 'semantic' ? 0.3 : 0.5)))
+        .d3Force('charge', d3.forceManyBody().strength(n => (n.kind === 'entity' ? -260 : n.mine ? -70 : -10)))
+        .d3Force('collide', d3.forceCollide(n => radius(n) + (n.kind === 'entity' ? 10 : 2)))
+        // force-graph 좌표의 (0, 0)이 화면 가운데다 (예전 코드는 창 크기의 절반으로 옮겨 그래프가 오른쪽 아래로 치우쳤다)
+        .d3Force('center', d3.forceCenter(0, 0))
+        // 연결이 없는 기사가 화면 끝으로 밀려나지 않게 가운데로 약하게 당긴다
+        .d3Force('x', d3.forceX(0).strength(0.08))
+        .d3Force('y', d3.forceY(0).strength(0.08));
 
-            // 2. 개체명(NER / shared_entity) 공유 거리
-            // 같은 키워드를 공유하는 기사들이므로 비교적 가깝게 뭉치게 합니다. (기본 80)
-            // 숫자를 줄이면(예: 50) 초록색 점선으로 연결된 기사들이 다닥다닥 붙습니다.
-            if (link.type === 'entity' || link.type === 'shared_entity') return 80;    
-
-            // 3. 카테고리 기본 거리
-            // 중앙의 파란색 카테고리 노드와 기사들 사이의 거리입니다. (기본 100)
-            return 100;                               
-        }))
-        .d3Force('charge', d3.forceManyBody().strength(-80))
-        .d3Force('center', d3.forceCenter(window.innerWidth / 2, window.innerHeight / 2));
-
-    // 데이터 로드
-    const urlParams = new URLSearchParams(window.location.search);
-    fetch(`/api/news/graph/data/${window.location.search}`) 
-        .then(res => res.json())
-        .then(data => {
-            if (data.nodes.length === 0) emptyMsg.style.display = 'block';
-            else {
-                emptyMsg.style.display = 'none';
-                data.nodes.forEach(node => {
-                    // 이미지 프리로딩
-                    if (node.img) {
-                        const img = new Image();
-                        img.src = node.img;
-                        img.onload = () => { node.imgObj = img; }; 
-                    }
-                });
-                Graph.graphData(data);
-                setTimeout(() => Graph.zoomToFit(1000, 50), 500);
-            }
-        })
-        .catch(err => console.error(err));
-
-    // 모달 제어 함수
-    function openModal(node) {
-        modalTitle.innerText = node.name;
-        modalSummary.innerText = node.summary || "No summary available.";
-        currentLink = node.url; 
-        if (node.img) {
-            modalImg.src = node.img; modalImg.style.display = 'block';
-        } else {
-            modalImg.style.display = 'none';
-        }
-        modal.style.display = 'flex'; 
+    // 대시보드가 이 iframe 위에 얹는 것: 위쪽 제목, 오른쪽 패널(넓은 화면), 아래쪽 조작 막대.
+    // 그래프를 가려지지 않는 영역에 맞추고, 1.5배보다 크게 확대하지 않는다 (기사가 적으면 노드·라벨이 지나치게 커진다)
+    const MAX_FIT_ZOOM = 1.5;
+    const PAD = 40;
+    function overlays(W) {
+        if (W <= 640) return { top: 250, bottom: window.innerHeight * 0.35, left: 0, right: 0 };   // graph.css 좁은 화면
+        return { top: 80, bottom: 110, left: 0, right: W > 900 ? Math.min(380, W * 0.3) : 0 };
     }
-    const closeModal = () => { modal.style.display = 'none'; };
-    
-    document.querySelector('.close-btn').addEventListener('click', closeModal);
-    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-    btnGoArticle.addEventListener('click', () => { if (currentLink) window.open(currentLink, '_blank'); });
+    function fit(ms = 600) {
+        const box = Graph.getGraphBbox();
+        if (!box) return;
+        const W = window.innerWidth, H = window.innerHeight;
+        const inset = overlays(W);
+        const availW = Math.max(200, W - inset.left - inset.right - 2 * PAD);
+        const availH = Math.max(200, H - inset.top - inset.bottom - 2 * PAD);
+        const spanX = Math.max(1, box.x[1] - box.x[0]), spanY = Math.max(1, box.y[1] - box.y[0]);
+        const k = Math.min(MAX_FIT_ZOOM, availW / spanX, availH / spanY);
+        const screenX = (inset.left + W - inset.right) / 2, screenY = (inset.top + H - inset.bottom) / 2;
+        Graph.zoom(k, ms);
+        Graph.centerAt((box.x[0] + box.x[1]) / 2 - (screenX - W / 2) / k,
+                       (box.y[0] + box.y[1]) / 2 - (screenY - H / 2) / k, ms);
+    }
 
-    // 리사이즈 이벤트
+    function updateNeighbors() {
+        state.neighbors = new Set();
+        const center = state.hover || state.focus;
+        if (!center || !state.data) return;
+        state.data.links.forEach(l => {
+            const s = endId(l.source), t = endId(l.target);
+            if (s === center.id) state.neighbors.add(t);
+            if (t === center.id) state.neighbors.add(s);
+        });
+    }
+
+    // ---------------------------------------------------------------
+    // 데이터
+    // ---------------------------------------------------------------
+    function load() {
+        const params = new URLSearchParams();
+        if (state.days) params.set('days', state.days);
+        if (!state.background) params.set('background', '0');
+        state.hover = null;          // 예전 데이터의 노드를 계속 가리키지 않게
+        select(null);
+        fetch(`/api/news/graph/data/?${params}`, { credentials: 'same-origin' })
+            .then(res => res.json())
+            .then(data => {
+                const mineCount = data.meta ? data.meta.mine : data.nodes.length;
+                emptyMsg.style.display = mineCount === 0 ? 'block' : 'none';
+                emptyMsg.querySelector('h2').textContent = state.days ? '이 기간에 읽은 기사가 없어요' : '아직 비어 있어요 🪐';
+                emptyMsg.querySelector('p').textContent = state.days
+                    ? '기간을 늘리거나 "전체"를 눌러 보세요.' : '기사를 요약해 저장하면 여기에 지도가 그려집니다.';
+                // 그리는 순서: 배경 → 내 기사 → 개체 (개체가 맨 위)
+                const rank = n => (n.kind === 'entity' ? 2 : n.mine ? 1 : 0);
+                data.nodes.sort((a, b) => rank(a) - rank(b));
+                state.labelled = new Set(data.nodes.filter(n => n.kind === 'entity')
+                    .sort((a, b) => b.count - a.count).slice(0, ALWAYS_LABEL).map(n => n.id));
+                state.data = data;
+                if (data.meta) {
+                    counts.textContent = `내 기사 ${data.meta.mine} · 개체 ${data.meta.entities} · 공용 ${data.meta.background}`;
+                }
+                state.needFit = true;
+                Graph.graphData(data);
+                setTimeout(() => fit(0), 50);   // 미리 계산한 배치에 바로 맞춤 (움직임이 끝나면 한 번 더)
+            })
+            .catch(err => console.error(err));
+    }
+
+    periodButtons.forEach(btn => btn.addEventListener('click', () => {
+        periodButtons.forEach(b => b.classList.toggle('active', b === btn));
+        state.days = btn.dataset.days;
+        load();
+    }));
+    toggleBg.addEventListener('change', () => { state.background = toggleBg.checked; load(); });
+
+    // ---------------------------------------------------------------
+    // 상세 카드
+    // ---------------------------------------------------------------
+    const card = {
+        root: document.getElementById('detail-card'),
+        kicker: document.getElementById('detail-kicker'),
+        title: document.getElementById('detail-title'),
+        meta: document.getElementById('detail-meta'),
+        chips: document.getElementById('detail-chips'),
+        summary: document.getElementById('detail-summary'),
+        list: document.getElementById('detail-list'),
+        link: document.getElementById('detail-link'),
+    };
+    card.root.querySelector('.detail-close').addEventListener('click', () => select(null));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
+
+    const ETYPE_NAMES = { PERSON: '인물', ORG: '기관·기업', GPE: '장소' };
+
+    function nodeById(id) { return state.data && state.data.nodes.find(n => n.id === id); }
+
+    function neighborsOf(node, filter) {
+        return state.data.links
+            .filter(l => endId(l.source) === node.id || endId(l.target) === node.id)
+            .map(l => nodeById(endId(l.source) === node.id ? endId(l.target) : endId(l.source)))
+            .filter(n => n && filter(n));
+    }
+
+    function listItem(node) {
+        const li = document.createElement('li');
+        if (!node.mine) li.className = 'item-bg';
+        const date = document.createElement('span');
+        date.className = 'item-date';
+        date.textContent = (node.mine ? node.read_at : node.date) || '';
+        const title = document.createElement('span');
+        title.className = 'item-title';
+        title.textContent = (node.mine ? '' : '[공용] ') + node.name;
+        li.append(date, title);
+        li.addEventListener('click', () => select(node));
+        return li;
+    }
+
+    function select(node) {
+        state.focus = node || null;
+        updateNeighbors();
+        if (!node) { card.root.hidden = true; return; }
+
+        card.chips.replaceChildren();
+        card.list.replaceChildren();
+        card.summary.textContent = '';
+        card.link.hidden = true;
+
+        if (node.kind === 'entity') {
+            card.kicker.textContent = ETYPE_NAMES[node.etype] || '개체';
+            card.title.textContent = node.name;
+            card.meta.textContent = `내가 읽은 기사 ${node.count}개에 나옴`;
+            neighborsOf(node, n => n.kind === 'article')
+                .sort((a, b) => (b.read_at || '').localeCompare(a.read_at || ''))
+                .forEach(n => card.list.append(listItem(n)));
+        } else {
+            card.kicker.textContent = node.mine ? '내가 읽은 기사' : '공용 기사 (RSS)';
+            card.title.textContent = node.name;
+            const meta = [node.date, node.category, node.atype].filter(Boolean);
+            if (node.mine && node.read_at) meta.push(`읽은 날 ${node.read_at}`);
+            card.meta.textContent = meta.join(' · ');
+            (node.entities || []).forEach(name => {
+                const chip = document.createElement('span');
+                chip.textContent = name;
+                const entity = state.data.nodes.find(n => n.kind === 'entity' && n.name === name);
+                if (entity) chip.addEventListener('click', () => select(entity));
+                card.chips.append(chip);
+            });
+            card.summary.textContent = node.summary || '';
+            // 이웃: 내 기사면 가까운 공용 기사, 공용 기사면 그것과 가까운 내 기사
+            neighborsOf(node, n => n.kind === 'article').forEach(n => card.list.append(listItem(n)));
+            if (node.url) { card.link.href = node.url; card.link.hidden = false; }
+        }
+        card.root.hidden = false;
+        // 왼쪽 상세 카드와 오른쪽 패널 사이의 빈 곳 가운데에 선택한 노드를 둔다
+        if (node.x !== undefined) {
+            const W = window.innerWidth, inset = overlays(W);
+            const cardRight = card.root.getBoundingClientRect().right;
+            const target = W > 640 ? (cardRight + W - inset.right) / 2 : W / 2;
+            Graph.centerAt(node.x - (target - W / 2) / Graph.zoom(), node.y, 600);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // 창 크기
+    // ---------------------------------------------------------------
     window.addEventListener('resize', () => {
-        const newWidth = window.innerWidth;
-        const newHeight = window.innerHeight;
-
-        Graph.width(newWidth);
-        Graph.height(newHeight);
-        Graph.d3Force('center', d3.forceCenter(newWidth / 2, newHeight / 2));   
-
-        setTimeout(() => {
-            Graph.zoomToFit(500, 50); 
-        }, 100); 
+        Graph.width(window.innerWidth).height(window.innerHeight);
+        setTimeout(() => fit(500), 100);
     });
+
+    load();
 });
