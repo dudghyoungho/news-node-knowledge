@@ -383,7 +383,7 @@ def recommend_mixed_portfolio(user, region=None, limit=3):
 
         # [Step 2] 기본 쿼리셋 (임베딩 있는 것만)
         # 후보: 내 기사 + RSS 공용 기사 (다른 사용자 서재 제외)
-        base_qs = visible_articles(user).filter(embedding_pytorch__isnull=False)
+        base_qs = visible_articles(user).filter(embedding__isnull=False)
         if region:
             base_qs = base_qs.filter(region=region)
 
@@ -406,7 +406,7 @@ def recommend_mixed_portfolio(user, region=None, limit=3):
         # ---------------------------------------------------------
         # 여기서 annotate로 distance를 계산해둠
         group_a = list(candidates_qs.annotate(
-            distance=CosineDistance('embedding_pytorch', user_vector)
+            distance=CosineDistance('embedding', user_vector)
         ).order_by('distance')[:50])
 
         # ---------------------------------------------------------
@@ -528,7 +528,7 @@ def recommend_random_recent(user, region, limit=3):
     if region: qs = qs.filter(region=region)
     
     # 1. 임베딩 된 것 우선, 없으면 전체에서 최신순
-    candidates = list(qs.filter(embedding_pytorch__isnull=False).order_by('-created_at')[:50])
+    candidates = list(qs.filter(embedding__isnull=False).order_by('-created_at')[:50])
     if not candidates:
         candidates = list(qs.order_by('-created_at')[:20])
 

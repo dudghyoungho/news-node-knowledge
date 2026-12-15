@@ -4,8 +4,9 @@ from rest_framework.permissions import IsAuthenticated
 from ..models import Article
 from itertools import combinations # [NEW] 기사 쌍(Pair) 조합을 위해 추가
 from ..graph_service import nearest_semantic_pairs
+from ..ai_service import GRAPH_LINK_MAX_DISTANCE
 
-DISTANCE_THRESHOLD = 0.45   # 코사인 거리. 유사도로는 약 0.55 이상
+DISTANCE_THRESHOLD = GRAPH_LINK_MAX_DISTANCE   # 코사인 거리 (임베딩 모델에 맞춘 값, ai_service 참고)
 MAX_SEMANTIC_LINKS = 1      # 기사마다 가장 가까운 기사 하나만
 
 @api_view(['GET'])
@@ -111,7 +112,7 @@ def get_knowledge_graph(request):
     # 2. 벡터 기반 의미적 연결 (Semantic Links) 생성
     # ==========================================
     # 예전에는 기사마다 DB에 유사도 쿼리를 따로 보냈다(N+1, [성-3]). 이제 벡터를 한 번에 읽어 메모리에서 계산한다.
-    vectors = list(articles.exclude(embedding_pytorch__isnull=True).values_list("id", "embedding_pytorch"))
+    vectors = list(articles.exclude(embedding__isnull=True).values_list("id", "embedding"))
     for a_id, b_id, distance in nearest_semantic_pairs(vectors, DISTANCE_THRESHOLD, MAX_SEMANTIC_LINKS):
         links.append({
             "source": f"article_{a_id}",

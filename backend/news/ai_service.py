@@ -3,9 +3,10 @@ from django.core.cache import cache
 import hashlib
 import os
 import json
-import threading
+import logging
 from openai import OpenAI
-from sentence_transformers import SentenceTransformer
+
+logger = logging.getLogger(__name__)
 
 # 전역 클라이언트 사용 (settings의 키 사용)
 client = OpenAI(api_key=settings.OPENAI_API_KEY)
@@ -22,23 +23,59 @@ COMPLETION_FAILURE_TEXT = "답변을 생성하지 못했습니다."
 # 같은 프롬프트의 GPT 답을 재사용하는 기간 ([성-4])
 COMPLETION_CACHE_SECONDS = 7 * 24 * 3600
 
-_local_embedding_model = None
-# gunicorn 스레드 여러 개가 처음에 동시에 부를 때 모델(약 1GB)을 두 번 올리지 않도록
-_local_model_lock = threading.Lock()
+# ------------------------------------------------------------------ 임베딩
+# 2026-12 평가(docs/eval/embeddings/REPORT.md: 실제 기사 1,200개, 채점 328쌍)로 고른 모델.
+# 예전 로컬 모델(paraphrase-multilingual-mpnet-base-v2)보다 상위 3개 정확도가 높고(0.29 → 0.37),
+# 관련·무관 기사를 거리 하나로 더 잘 가른다(AUC 0.83 → 0.93). 서버에 모델을 올리지 않아 메모리 약 1GB를 아낀다.
+# 모델을 바꾸면 기존 벡터와 거리를 비교할 수 없다. vectorize_articles가 embedding_model이 다른 벡터를 다시 만든다.
+EMBEDDING_MODEL = "text-embedding-3-large"
+EMBEDDING_DIMENSIONS = 768        # Article.embedding / UserProfile.embedding_user 칸 크기. pgvector HNSW 한도(2000) 안
+EMBEDDING_INPUT_CHARS = 1000      # 평가에서 쓴 입력: 제목 + 본문 앞 1000자
+EMBEDDING_BATCH_SIZE = 100
 
-def get_local_model():
-    """
-    싱글톤 패턴: 모델이 메모리에 없으면 로드하고, 있으면 반환합니다.
-    """
-    global _local_embedding_model
-    if _local_embedding_model is None:
-        with _local_model_lock:
-            if _local_embedding_model is None:  # 기다리는 동안 다른 스레드가 불러왔을 수 있음
-                print("🏗️ PyTorch 로컬 모델 로딩 중... (최초 1회만 실행)")
-                # 이미 받아둔 캐시가 있다면 빠르게 로드됩니다.
-                _local_embedding_model = SentenceTransformer('paraphrase-multilingual-mpnet-base-v2')
-                print("✅ 모델 로딩 완료!")
-    return _local_embedding_model
+# 코사인 거리 문턱값. 모델마다 거리 분포가 달라 모델과 같은 곳에 둔다.
+# 위 평가에서 이 모델 기준 "통과한 쌍 중 관련 기사 비율 / 관련 기사 중 통과 비율":
+#   0.40 → 82% / 41%,  0.45 → 71% / 64%,  0.50 → 60% / 88%
+# (예전 mpnet + 예전 문턱: 그래프 0.45 → 53%, Bridge 0.60 → 34%)
+GRAPH_LINK_MAX_DISTANCE = 0.40        # 그래프에 "의미 연결" 선을 긋는 거리. 선은 틀리면 눈에 띄므로 엄격하게
+BRIDGE_CANDIDATE_MAX_DISTANCE = 0.50  # Bridge 후보. 개체명이 겹쳐야 쓰므로 넓게
+BRIDGE_STRICT_MAX_DISTANCE = 0.45     # 개체명 확인 없이 벡터만으로 고를 때
+
+
+def embedding_input(title, body):
+    """임베딩에 넣는 글. 저장·RSS·외부 기사 모두 이 모양으로 맞춘다 (예전처럼 [카테고리]를 붙이지 않음)."""
+    title = (title or "").replace("\n", " ").strip()
+    body = (body or "").replace("\n", " ").strip()[:EMBEDDING_INPUT_CHARS]
+    return f"{title}. {body}" if body else title
+
+
+def article_embedding_input(article):
+    """기사 → 임베딩 입력. 본문이 짧거나 없으면(긁기 실패 등) 요약을 쓴다."""
+    content = (article.content or "").strip()
+    body = content if len(content) >= 200 else ((article.summary or "").strip() or content)
+    return embedding_input(article.title, body)
+
+
+def embed_texts(texts):
+    """여러 글을 한 번에 768차원 벡터로. 실패하면 예외를 그대로 올린다 (관리 명령이 멈추고 다시 실행하면 이어서 함)."""
+    vectors = []
+    for i in range(0, len(texts), EMBEDDING_BATCH_SIZE):
+        chunk = [t if t and t.strip() else "(빈 글)" for t in texts[i:i + EMBEDDING_BATCH_SIZE]]
+        response = client.embeddings.create(model=EMBEDDING_MODEL, input=chunk, dimensions=EMBEDDING_DIMENSIONS)
+        vectors += [d.embedding for d in sorted(response.data, key=lambda d: d.index)]
+    return vectors
+
+
+def get_embedding(text):
+    """글 하나 → 768차원 벡터. 비었거나 실패하면 None (저장·로그 흐름은 벡터 없이 계속 진행)."""
+    if not text or not text.strip():
+        return None
+    try:
+        return embed_texts([text])[0]
+    except Exception:
+        logger.exception("임베딩 실패")
+        return None
+
 
 def classify_news(text, region='KR'):
     """
@@ -177,53 +214,6 @@ def summarize_stream(text, region='KR'):
         yield error_msg
 
 
-def get_embedding(text, use_openai=True, use_pytorch=True):
-    """
-    [핵심 변경]
-    텍스트를 받아 PyTorch(로컬)와 OpenAI(API) 임베딩을 동시에 생성합니다.
-    나중에 성능 비교를 위해 두 가지 버전을 모두 반환합니다.
-    
-    Returns:
-        dict: {'pytorch': [...], 'openai': [...]}
-    """
-    result = {
-        'pytorch': None,
-        'openai': None
-    }
-    
-    try:
-        if not text: return result
-        clean_text = text.replace("\n", " ")
-
-        # 1. PyTorch 임베딩 (Local - 768차원)
-        if use_pytorch:
-            try:
-                model = get_local_model() # 싱글톤 모델 호출
-                # tolist()를 해야 DB(pgvector)에 JSON 호환 리스트로 들어갑니다.
-                vector_pt = model.encode(clean_text).tolist()
-                result['pytorch'] = vector_pt
-            except Exception as e:
-                print(f"⚠️ PyTorch 임베딩 실패: {e}")
-
-        # 2. OpenAI 임베딩 (API - 1536차원) - 비교 및 백업용
-        if use_openai:
-            try:
-                response = client.embeddings.create(
-                    input=[clean_text],
-                    model="text-embedding-3-small"
-                )
-                # 주의: response.data[0].embedding_openai가 아니라 .embedding 입니다.
-                vector_oa = response.data[0].embedding
-                result['openai'] = vector_oa
-            except Exception as e:
-                print(f"⚠️ OpenAI 임베딩 실패: {e}")
-
-        return result
-    
-    except Exception as e:
-        print(f"임베딩 생성 전체 실패: {e}")
-        return result
-    
 def get_completion(prompt, system_role=None, temperature=0.7):
     """
     프롬프트를 받아 GPT-4o-mini의 답변을 반환합니다. (RAG 및 일반 대화용)

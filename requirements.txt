@@ -1,6 +1,5 @@
 # 직접 쓰는 패키지 (2026-11-08 로컬에서 동작 확인한 버전으로 고정)
 # 하위 의존성까지의 전체 고정은 constraints.txt에 있음
-# torch는 CPU판을 받아야 해서 Dockerfile에서 따로 설치함 (여기에 넣지 말 것)
 
 # Web / API
 Django==5.2.19
@@ -19,8 +18,7 @@ psycopg2-binary==2.9.13   # PostgreSQL 어댑터
 pgvector==0.5.1           # Django 벡터 필드 / CosineDistance
 
 # AI / NLP
-openai==3.46.0            # 분류·요약·임베딩 (gpt-4o-mini, text-embedding-3-small)
-sentence-transformers==6.2.0
+openai==3.46.0            # 분류·요약·임베딩 (gpt-4o-mini, text-embedding-3-large 768차원)
 spacy==3.8.18             # 모델(ko_core_news_sm, en_core_web_sm)은 Dockerfile에서 다운로드
 numpy==2.4.6
 

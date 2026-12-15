@@ -1,49 +1,72 @@
-from django.core.management.base import BaseCommand
-from news.ai_service import get_local_model
+"""
+기사 벡터 채우기 (매일 scripts/daily_jobs.sh가 부른다).
+
+대상: 벡터가 없는 기사 + 지금 모델(ai_service.EMBEDDING_MODEL)이 아닌 모델로 만든 벡터.
+100개씩 API로 변환하고 바로 저장한다. 중간에 멈춰도 다시 실행하면 남은 것부터 이어서 한다.
+
+예전 모델의 벡터를 모두 바꾼 실행에서는 마지막에 사용자 취향 벡터도 읽기 기록으로 다시 만든다
+(예전 모델 공간의 취향 벡터는 새 기사 벡터와 비교할 수 없다). --rebuild-profiles로 따로 시킬 수도 있다.
+
+    python backend/manage.py vectorize_articles [--limit N] [--rebuild-profiles]
+"""
+from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Q
+
+from news import ai_service
 from news.models import Article
+from news.recommendation import rebuild_user_vectors
+
+
+def needs_vector():
+    """벡터가 없거나 다른 모델로 만든 기사."""
+    return Q(embedding__isnull=True) | ~Q(embedding_model=ai_service.EMBEDDING_MODEL)
+
+
+def stale_count():
+    """다른 모델로 만든 벡터 수."""
+    return Article.objects.filter(embedding__isnull=False).exclude(
+        embedding_model=ai_service.EMBEDDING_MODEL).count()
+
 
 class Command(BaseCommand):
-    help = '수집된 기사를 읽어서 PyTorch 모델로 벡터화하여 embedding_pytorch 필드에 저장합니다.'
+    help = "벡터가 없거나 예전 모델로 만든 기사를 지금 임베딩 모델로 변환한다 (이어서 하기 가능)."
 
-    def handle(self, *args, **kwargs):
-        # 1. AI 모델 로딩
-        self.stdout.write("🏗️  AI 모델을 불러오는 중입니다... (paraphrase-multilingual-mpnet-base-v2)")
-        # Lightsail 사양에 따라 처음 실행 시 모델 다운로드에 시간이 걸릴 수 있습니다.
-        model = get_local_model()
-        
-        # 2. 새로운 필드(embedding_pytorch)가 비어있는 기사들만 필터링
-        # 이전에 embedding이었던 부분을 embedding_pytorch__isnull로 변경했습니다.
-        articles = Article.objects.filter(embedding_pytorch__isnull=True)
-        total_count = articles.count()
-        
-        if total_count == 0:
-            self.stdout.write(self.style.SUCCESS("✅ 모든 기사가 이미 PyTorch 벡터화 완료되었습니다."))
-            return
+    def add_arguments(self, parser):
+        parser.add_argument("--limit", type=int, default=None, help="이번에 변환할 최대 기사 수")
+        parser.add_argument("--rebuild-profiles", action="store_true",
+                            help="끝난 뒤 모든 사용자의 취향 벡터를 읽기 기록으로 다시 만든다")
 
-        self.stdout.write(f"🚀 총 {total_count}개의 기사를 변환 시작합니다!")
+    def handle(self, *args, limit=None, rebuild_profiles=False, **opts):
+        todo = Article.objects.filter(needs_vector()).order_by("id")
+        stale_before = stale_count()
+        total = todo.count() if limit is None else min(limit, todo.count())
+        self.stdout.write(f"대상 {total}개 (예전 모델 벡터 {stale_before}개 포함), 모델 {ai_service.EMBEDDING_MODEL}")
 
-        success_count = 0
-        
-        for article in articles:
+        done = 0
+        last_id = 0
+        while done < total:
+            size = min(ai_service.EMBEDDING_BATCH_SIZE, total - done)
+            batch = list(todo.filter(id__gt=last_id).only("id", "title", "content", "summary")[:size])
+            if not batch:
+                break
+            last_id = batch[-1].id
             try:
-                # AI에게 입력할 텍스트 구성
-                summary = article.content[:200] if article.content else ""
-                input_text = f"[{article.category}] {article.title}. {summary}"
-
-                # 텍스트 -> 768차원 벡터 변환
-                vector = model.encode(input_text)
-
-                # [중요] 변경된 필드명 'embedding_pytorch'에 저장
-                article.embedding_pytorch = vector.tolist()
-                article.save()
-                
-                success_count += 1
-                
-                if success_count % 10 == 0:
-                    self.stdout.write(f"   -> {success_count}/{total_count} 처리 완료...")
-
+                vectors = ai_service.embed_texts([ai_service.article_embedding_input(a) for a in batch])
             except Exception as e:
-                self.stdout.write(self.style.ERROR(f"⚠️ 에러 발생 (ID: {article.id}): {e}"))
-                continue
+                raise CommandError(f"{done}/{total}개에서 멈춤 (다시 실행하면 이어서 함): {e}")
+            for article, vector in zip(batch, vectors):
+                article.embedding = vector
+                article.embedding_model = ai_service.EMBEDDING_MODEL
+            Article.objects.bulk_update(batch, ["embedding", "embedding_model"])
+            done += len(batch)
+            self.stdout.write(f"  {done}/{total}")
 
-        self.stdout.write(self.style.SUCCESS(f"🎉 변환 완료! 총 {success_count}개의 기사가 Item Tower(PyTorch)에 등록되었습니다."))
+        stale_after = stale_count()
+        self.stdout.write(self.style.SUCCESS(f"변환 {done}개"))
+
+        if rebuild_profiles or (stale_before and not stale_after):
+            result = rebuild_user_vectors()
+            self.stdout.write(self.style.SUCCESS(
+                f"취향 벡터 다시 만듦: 사용자 {result['users']}명, 로그 {result['logs']}개, 외부 기사 {result['external']}개"))
+        elif stale_after:
+            self.stdout.write(f"예전 모델 벡터가 {stale_after}개 남아 취향 벡터는 아직 그대로 둠 (모두 끝나면 다시 만듦)")

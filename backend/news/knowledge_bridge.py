@@ -5,7 +5,7 @@ from pgvector.django import CosineDistance
 # UserActionLog를 포함하여 필요한 모델 임포트
 from .models import Article, UserActionLog
 from .access import visible_articles
-from .ai_service import get_completion_cached
+from .ai_service import BRIDGE_CANDIDATE_MAX_DISTANCE, BRIDGE_STRICT_MAX_DISTANCE, get_completion_cached
 
 logger = logging.getLogger(__name__)
 
@@ -70,14 +70,14 @@ def get_slot_a_origin(user, anchor, region, combined_user_ids):
         region=region,
         created_at__lt=anchor.created_at,
         created_at__gte=three_months_ago, # [추가] 시간 제약
-        embedding_pytorch__isnull=False
+        embedding__isnull=False
     ).exclude(id=anchor.id)
 
     # 2. [Fallback] 없으면 전체 검색
     if not candidates.exists():
         candidates = visible_articles(user).filter(
             region=region,
-            embedding_pytorch__isnull=False
+            embedding__isnull=False
         ).exclude(id=anchor.id)
 
     if not candidates.exists():
@@ -85,14 +85,14 @@ def get_slot_a_origin(user, anchor, region, combined_user_ids):
 
     # 벡터 검색
     top_candidates = candidates.annotate(
-        distance=CosineDistance('embedding_pytorch', anchor.embedding_pytorch)
+        distance=CosineDistance('embedding', anchor.embedding)
     ).order_by('distance')[:5] # [변경] 상위 5개 가져옴
 
     final_target = None
 
     for cand in top_candidates:
         # 3-1. 거리 체크
-        if cand.distance is None or cand.distance > 0.65:
+        if cand.distance is None or cand.distance > BRIDGE_CANDIDATE_MAX_DISTANCE:
             continue
 
         # 3-2. 엔티티 교집합 확인 (calculate_real_matches 함수 재사용)
@@ -119,7 +119,7 @@ def get_slot_a_origin(user, anchor, region, combined_user_ids):
              return None
          
          # 정치는 엔티티 없어도 벡터 1등 사용 (추상적 주제 연결 가능)
-         if top_candidates[0].distance <= 0.60: # 좀 더 엄격하게
+         if top_candidates[0].distance <= BRIDGE_STRICT_MAX_DISTANCE: # 개체명 확인 없이 쓰므로 더 엄격하게
              final_target = top_candidates[0]
 
     if not final_target:
@@ -209,7 +209,7 @@ def get_slot_b_verdict(user, anchor, region, combined_user_ids, exclude_ids):
     # 1. 후보군 조회 (중복 제외, 내 기사 + RSS 공용 기사)
     candidates = visible_articles(user).filter(
         region=region,
-        embedding_pytorch__isnull=False
+        embedding__isnull=False
     ).exclude(id__in=exclude_ids)
 
     if not candidates.exists():
@@ -217,11 +217,12 @@ def get_slot_b_verdict(user, anchor, region, combined_user_ids, exclude_ids):
 
     # 2. 벡터 검색
     target = candidates.annotate(
-        distance=CosineDistance('embedding_pytorch', anchor.embedding_pytorch)
+        distance=CosineDistance('embedding', anchor.embedding)
     ).order_by('distance').first()
 
     # [Safe Guard] distance 체크
-    if not target or target.distance is None or target.distance > 0.65: 
+    # 개체명 확인 없이 벡터 1등만 쓰므로 엄격한 문턱 (예전 0.65는 무관한 기사가 대부분 통과했음)
+    if not target or target.distance is None or target.distance > BRIDGE_STRICT_MAX_DISTANCE:
         return None
 
     # ---------------------------------------------------------

@@ -12,8 +12,8 @@ from django.db.models import Case, IntegerField, Value, When
 
 from ..models import UserActionLog
 from ..access import visible_articles
-from ..recommendation import update_user_vector
-from ..ai_service import get_embedding
+from ..recommendation import classify_dwell, update_user_vector
+from ..ai_service import embedding_input, get_embedding
 
 User = get_user_model()
 
@@ -57,27 +57,11 @@ class LogCreateView(APIView):
             # =========================================================
             # [핵심 로직 수정] 시간별 Action Type 및 가중치 결정
             # =========================================================
-            action_type = UserActionLog.ActionType.CLICK # 기본값
-            weight = 0.0 # 기본 가중치 (반영 안함)
-
-            if dwell_time == 999:
-                # [Case 1] 요약 버튼 클릭 -> 매우 강력한 관심
-                action_type = UserActionLog.ActionType.READ
-                weight = 0.5  # 가중치 매우 높게 부여
-                print(f"🔥 [Log] 요약(Summary) 감지! (Weight: 0.5) - {user.username}")
-
-            elif dwell_time > 15:
-                # [Case 2] 15초 초과 -> 정독
-                action_type = UserActionLog.ActionType.READ
-                weight = 0.05 # 일반적인 정독 가중치
-                print(f"📖 [Log] 정독(Read) 감지 ({dwell_time}s)")
-
-            else:
-                # [Case 3] 7~15초 -> 단순 클릭 (찍먹)
-                # 프론트에서 7초 미만은 아예 안 보내므로, 여기 오는 건 7~15초 사이임
-                action_type = UserActionLog.ActionType.CLICK
-                weight = 0.0  # 클릭은 노이즈가 많으므로 벡터 업데이트 안 함 (기록만 남김)
-                print(f"🖱️ [Log] 단순 클릭(Click) ({dwell_time}s)")
+            # 체류 시간 → 행동과 취향 반영 비율 (기준값은 recommendation.py, 취향 다시 만들기와 같은 값)
+            #   요약 버튼(999): READ 0.5 / 15초 초과: READ 0.05 / 7~15초: CLICK 0 (기록만)
+            #   프런트는 7초 미만을 보내지 않는다.
+            action_type, weight = classify_dwell(dwell_time)
+            print(f"[Log] {action_type} ({dwell_time}s, weight {weight}) - {user.username}")
 
             # 2. 내부 기사 매칭 확인
             # 같은 URL이 여럿이면 내 기사 우선, 없으면 RSS 공용 기사 (다른 사용자 기사에는 연결하지 않음)
@@ -113,8 +97,8 @@ class LogCreateView(APIView):
             # 가중치가 0보다 클 때만 취향에 반영 (단순 클릭 제외)
             if weight > 0:
                 # Case A: 내부 기사 (이미 벡터가 있음 -> 즉시 반영)
-                if matched_article and matched_article.embedding_pytorch:
-                    update_user_vector(user, matched_article.embedding_pytorch, weight=weight)
+                if matched_article and matched_article.embedding is not None:
+                    update_user_vector(user, matched_article.embedding, weight=weight)
                     print(f"📈 [Rec] Internal Article Reflected (Weight: {weight})")
                 
                 # Case B: 외부 기사 (벡터 없음 -> 백그라운드 생성 -> 반영)
@@ -149,18 +133,10 @@ def process_external_article_vector(user_id, title, description, weight):
     try:
         user = User.objects.get(id=user_id)
         
-        title = title if title else ""
-        description = description if description else ""
-        text_to_embed = f"{title}. {description}"
-        
-        # print(f"🔄 [External] Generating Vector... (Weight: {weight})")
-
-        # CPU 연산 (약 0.2~0.5초)
-        vectors = get_embedding(text_to_embed, use_openai=False, use_pytorch=True)
-        
-        if vectors.get('pytorch'):
+        vector = get_embedding(embedding_input(title, description))
+        if vector is not None:
             # 전달받은 가중치(weight) 적용
-            update_user_vector(user, vectors['pytorch'], weight=weight)
+            update_user_vector(user, vector, weight=weight)
             print(f"📈 [Rec] External Article Reflected! (User: {user.username}, Weight: {weight})")
             
     except Exception as e:

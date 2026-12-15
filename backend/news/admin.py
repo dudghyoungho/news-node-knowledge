@@ -68,7 +68,7 @@ class ArticleAdmin(admin.ModelAdmin):
     )
     
     search_fields = ('title', 'url', 'summary')
-    exclude = ('embedding_pytorch', 'embedding_openai') 
+    exclude = ('embedding', 'embedding_openai') 
     
     # [수정] entities 필드를 상세 화면에서 볼 수 있도록 readonly_fields에 추가
     readonly_fields = ('created_at', 'updated_at', 'vector_info', 'entities')
@@ -176,7 +176,7 @@ class ArticleAdmin(admin.ModelAdmin):
     status_icon.short_description = "Stat"
 
     def vector_check(self, obj):
-        color = "#28a745" if obj.embedding_pytorch is not None else "#dee2e6"
+        color = "#28a745" if obj.embedding is not None else "#dee2e6"
         return format_html('<div style="width: 12px; height: 12px; background-color: {}; border-radius: 50%; margin: 0 auto;"></div>', color)
     vector_check.short_description = "Vec"
 
@@ -189,10 +189,10 @@ class ArticleAdmin(admin.ModelAdmin):
 
     def vector_info(self, obj):
         info = []
-        if obj.embedding_pytorch is not None:
-            info.append(f"✅ S-RoBERTa Vector Loaded (Length: {len(obj.embedding_pytorch)})")
+        if obj.embedding is not None:
+            info.append(f"✅ Vector {len(obj.embedding)}d ({obj.embedding_model or 'model unknown'})")
         else:
-            info.append("❌ No Local Vector")
+            info.append("❌ No Vector")
         return "\n".join(info)
 
 

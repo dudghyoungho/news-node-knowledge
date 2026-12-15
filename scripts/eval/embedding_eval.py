@@ -15,6 +15,9 @@
   report                 지표를 계산해 표로 출력한다
 
 결과는 docs/eval/embeddings/ (docs 저장소, 메인 저장소에 커밋하지 않음)에 남는다. 기사 본문은 저장하지 않는다.
+
+로컬 모델(mpnet, e5, bge-m3)을 다시 재려면 서비스 이미지에 없는 sentence-transformers가 필요하다
+(2026-12에 서비스는 OpenAI 임베딩으로 바꿈): 컨테이너 안에서 `pip install sentence-transformers` 후 embed 단계를 실행한다.
 """
 import functools
 import json

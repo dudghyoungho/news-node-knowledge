@@ -16,11 +16,12 @@ class UserProfile(models.Model):
         related_name='profile'
     )
     
-    # [핵심] 유저의 취향 벡터 (Item Tower와 동일한 768차원)
+    # [핵심] 유저의 취향 벡터 (Article.embedding과 같은 768차원, 같은 모델)
     # 유저가 기사를 읽거나 저장할 때마다 이 벡터가 기사 벡터 방향으로 이동합니다.
+    # 임베딩 모델을 바꾸면 recommendation.rebuild_user_vectors()로 읽기 기록에서 다시 만든다.
     embedding_user = VectorField(dimensions=768, blank=True, null=True)
     
-    # (선택사항) OpenAI 백업용 벡터 (비교 분석용, 1536차원)
+    # 예전 비교용 벡터 (1536차원). 쓰지 않는다.
     embedding_user_openai = VectorField(dimensions=1536, blank=True, null=True)
     
     # 마지막 업데이트 시간 (Time Decay 적용 시 필요)
@@ -74,8 +75,13 @@ class Article(models.Model):
     )
     
     # 벡터 데이터
+    # embedding: 추천·검색·그래프·Bridge가 쓰는 벡터. 어떤 모델로 만들었는지 embedding_model에 적는다.
+    #   지금 모델은 ai_service.EMBEDDING_MODEL. 모델이 다른 벡터끼리는 거리를 비교할 수 없으므로
+    #   vectorize_articles가 다른 모델의 벡터를 다시 만든다. (2026-12까지는 로컬 mpnet, 칸 이름 embedding_pytorch)
+    embedding = VectorField(dimensions=768, blank=True, null=True)
+    embedding_model = models.CharField(max_length=64, blank=True, default="")
+    # 예전 비교용 OpenAI 1536차원 벡터. 2026-12부터 쓰지 않는다(일부 기사에만 남아 있음).
     embedding_openai = VectorField(dimensions=1536, blank=True, null=True)
-    embedding_pytorch = VectorField(dimensions=768, blank=True, null=True)
     
     thumbnail_url = models.URLField(max_length=1000, blank=True, null=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)

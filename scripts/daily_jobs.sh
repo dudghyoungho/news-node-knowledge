@@ -9,7 +9,7 @@
 #   COMPOSE_FILE  compose 파일 (기본 docker-compose.prod.yml)
 #
 # - 저장 직후 백그라운드 스레드가 임베딩을 못 만들고 사라진 기사도 여기서 다시 채워진다([버-6]).
-# - vectorize는 새 파이썬 프로세스라 임베딩 모델을 한 번 더 불러온다(약 1GB). 스왑이 있는 서버를 전제로 한다.
+# - vectorize는 OpenAI 임베딩 API로 100개씩 변환한다(text-embedding-3-large, 하루 300개면 몇 센트). 예전 모델 벡터도 바꾼다.
 # - 같은 작업이 겹쳐 돌지 않게 잠금을 건다. 한 단계가 실패해도 다음 단계는 돌고, 하나라도 실패하면 종료 코드 1.
 set -uo pipefail
 

@@ -201,8 +201,6 @@ LOGGING = {
         "httpx": {"level": "WARNING"},
         "httpx2": {"level": "WARNING"},          # OpenAI SDK v3가 요청마다 INFO를 남김
         "openai": {"level": "WARNING"},
-        "huggingface_hub": {"level": "WARNING"},
-        "sentence_transformers": {"level": "WARNING"},
     },
 }
 

@@ -9,11 +9,11 @@ from rest_framework import status
 
 # 모델 및 로직 임포트
 from ..models import Article, UserActionLog
-from ..recommendation import update_user_vector
+from ..recommendation import WEIGHT_SAVE, update_user_vector
 from ..crawler import extract_article, parse_published_date
 from ..url_safety import validate_public_url, UnsafeURLError
 from ..throttles import SUMMARIZE_THROTTLES
-from ..ai_service import summarize_stream, get_embedding, classify_news
+from ..ai_service import EMBEDDING_MODEL, article_embedding_input, classify_news, get_embedding, summarize_stream
 from ..nlp_utils import extract_entities # [New] NER 함수 임포트
 
 logger = logging.getLogger(__name__)
@@ -150,31 +150,15 @@ def run_embedding_task(article_id):
 
         print(f"🔄 [Background] 작업 시작: {article.title}")
         
-        # --- Step A: 임베딩 생성 ---
-        try:
-            # 입력 텍스트 구성
-            input_text = f"[{article.category}] {article.title}. {article.summary}"
-            
-            # 임베딩 생성 API 호출
-            vectors = get_embedding(input_text)
-            
-            updated = False
-            if vectors.get('pytorch'):
-                article.embedding_pytorch = vectors['pytorch']
-                updated = True
-            
-            if vectors.get('openai'):
-                article.embedding_openai = vectors['openai']
-                updated = True
-                
-            if updated:
-                article.save()
-                print(f"✅ [Embedding] 저장 완료")
-            else:
-                print(f"⚠️ [Embedding] 생성 실패 (API 응답 없음)")
-        
-        except Exception as e:
-            print(f"🔥 [Embedding] 에러 발생: {e}")
+        # --- Step A: 임베딩 생성 (OpenAI API, 실패하면 벡터 없이 계속. 매일 작업이 나중에 채움) ---
+        vector = get_embedding(article_embedding_input(article))
+        if vector is not None:
+            article.embedding = vector
+            article.embedding_model = EMBEDDING_MODEL
+            article.save(update_fields=["embedding", "embedding_model", "updated_at"])
+            print("✅ [Embedding] 저장 완료")
+        else:
+            print("⚠️ [Embedding] 생성 실패")
 
         # --- Step B: 로그 및 추천 업데이트 ---
         try:
@@ -197,9 +181,9 @@ def run_embedding_task(article_id):
             print(f"📝 [Log] UserActionLog 저장 완료 (SAVE)")
 
             # 추천 벡터 업데이트 (User Tower)
-            if article.embedding_pytorch:
+            if article.embedding is not None:
                 # 가중치 0.2 (저장은 꽤 강력한 시그널)
-                update_user_vector(user, article.embedding_pytorch, weight=0.2)
+                update_user_vector(user, article.embedding, weight=WEIGHT_SAVE)
                 print(f"📈 [Recommendation] 유저 취향 업데이트 완료 (Weight: 0.2)")
 
         except Exception as e:

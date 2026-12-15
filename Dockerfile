@@ -18,10 +18,9 @@ RUN apt-get update && apt-get install -y \
 
 COPY requirements.txt constraints.txt /app/
 
-# 1) torch는 CPU판을 먼저 설치 (PyPI 기본은 CUDA판이라 이미지가 10GB 넘게 커짐)
-# 2) 나머지는 requirements.txt + constraints.txt(하위 의존성까지 전체 고정)
+# requirements.txt + constraints.txt(하위 의존성까지 전체 고정)
+# (2026-12까지는 로컬 임베딩용 torch CPU판을 따로 설치했다. 임베딩을 OpenAI API로 바꾸며 뺌)
 RUN pip install pip==26.3 && \
-    pip install torch==2.15.0+cpu --index-url https://download.pytorch.org/whl/cpu && \
     pip install -r requirements.txt -c constraints.txt
 
 # spaCy 모델도 버전 고정 (spacy 3.8.x 호환)

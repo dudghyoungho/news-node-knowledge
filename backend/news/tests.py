@@ -282,7 +282,7 @@ class CrossUserIsolationTests(TestCase):
             return Article.objects.create(
                 user=user, title=title, url=url or f"https://news.example.com/{title}",
                 source=source, region="KR", status=Article.Status.SAVED, summary=f"{title} 요약",
-                category="IT/테크", entities=ent, embedding_pytorch=vec(seed),
+                category="IT/테크", entities=ent, embedding=vec(seed),
                 created_at=now - dj_tz.timedelta(days=days_ago),
             )
 
@@ -508,7 +508,7 @@ class SeenArticleExclusionTests(TestCase):
             return Article.objects.create(
                 user=user, title=title, url=f"https://news.example.com/{title}",
                 source=source, region="KR", status=Article.Status.SAVED, summary=f"{title} 요약",
-                category=category, article_type="INSIGHT", entities={}, embedding_pytorch=vec(seed),
+                category=category, article_type="INSIGHT", entities={}, embedding=vec(seed),
                 created_at=now - dj_tz.timedelta(days=days_ago),
             )
 
@@ -613,7 +613,7 @@ class CoreFlowTests(TestCase):
     def make_article(self, status, summary="진짜 요약"):
         return Article.objects.create(
             user=self.alice, title="기사", url=self.URL, region="KR", status=status,
-            summary=summary, category="IT/테크", embedding_pytorch=vec(5),
+            summary=summary, category="IT/테크", embedding=vec(5),
         )
 
     @mock.patch("news.views.article_views.summarize_stream", return_value=iter(["첫째 줄\n", "둘째 줄"]))
@@ -632,15 +632,17 @@ class CoreFlowTests(TestCase):
         self.assertEqual(art.entities, {"ORG": ["뉴스노드"]})
         self.assertEqual(art.summary, "첫째 줄\n둘째 줄")   # 스트리밍이 끝나면 요약도 저장
 
-    @mock.patch("news.views.article_views.get_embedding", return_value={"pytorch": vec(1), "openai": None})
+    @mock.patch("news.views.article_views.get_embedding", return_value=vec(1))
     @mock.patch("news.views.article_views.threading.Thread", SyncThread)
-    def test_save_marks_saved_and_runs_background_task(self, _emb):
+    def test_save_marks_saved_and_runs_background_task(self, emb):
         self.make_article(Article.Status.PENDING, summary="스트리밍 요약")
         r = self.client.post("/api/news/save/", {"url": self.URL, "summary": "확정 요약", "region": "KR"}, format="json")
         self.assertEqual(r.status_code, 200)
         art = Article.objects.get(user=self.alice, url=self.URL)
         self.assertEqual((art.status, art.summary), (Article.Status.SAVED, "확정 요약"))
-        self.assertTrue(np.allclose(art.embedding_pytorch, vec(1)))
+        self.assertTrue(np.allclose(art.embedding, vec(1)))
+        self.assertEqual(art.embedding_model, ai_service.EMBEDDING_MODEL)
+        self.assertEqual(emb.call_args.args[0], "기사. 확정 요약")   # 본문이 없으면 요약, [카테고리] 접두어 없음
         self.assertTrue(UserActionLog.objects.filter(user=self.alice, article=art, action="SAVE").exists())
         self.assertTrue(np.allclose(UserProfile.objects.get(user=self.alice).embedding_user, vec(1)))
 
@@ -677,7 +679,7 @@ class LogViewTests(TestCase):
         cls.alice = User.objects.create_user("alice")
         cls.rss = Article.objects.create(
             user=cls.admin, title="rss", url=cls.URL, source=Article.Source.RSS_CRAWLED, region="KR",
-            status=Article.Status.SAVED, embedding_pytorch=vec(2),
+            status=Article.Status.SAVED, embedding=vec(2),
         )
 
     def setUp(self):
@@ -785,18 +787,27 @@ class HealthcheckCommandTests(TestCase):
                 call_command("healthcheck", "--quick", stdout=out)
         self.assertIn("[FAIL] 마이그레이션: 적용 안 된 것 1개: news.9999_fake", out.getvalue())
 
-    def test_full_run_checks_spacy_and_embedding(self):
-        fake_model = SimpleNamespace(encode=lambda text: np.zeros(768))
-        with mock.patch("news.ai_service.get_local_model", return_value=fake_model):
-            out = self.run_cmd()
+    def test_full_run_checks_spacy(self):
+        out = self.run_cmd()
         self.assertIn("[OK  ] spaCy", out)
-        self.assertIn("[OK  ] 임베딩: 768차원", out)
 
-    def test_wrong_embedding_dimension_fails(self):
-        fake_model = SimpleNamespace(encode=lambda text: np.zeros(384))
-        with mock.patch("news.ai_service.get_local_model", return_value=fake_model):
-            with self.assertRaises(CommandError):
-                self.run_cmd()
+    @mock.patch("news.ai_service.get_completion", return_value="OK")
+    def test_openai_run_checks_embedding_model_and_dimension(self, _):
+        with mock.patch("news.ai_service.get_embedding", return_value=[0.0] * 768):
+            out = self.run_cmd("--quick", "--openai")
+        self.assertIn("[OK  ] 임베딩: text-embedding-3-large 768차원", out)
+        for bad in ([0.0] * 384, None):
+            with self.subTest(bad=None if bad is None else len(bad)):
+                with mock.patch("news.ai_service.get_embedding", return_value=bad):
+                    with self.assertRaises(CommandError):
+                        self.run_cmd("--quick", "--openai")
+
+    def test_vectors_from_old_model_are_warned(self):
+        owner = get_user_model().objects.create_user(username="vec_owner")
+        Article.objects.create(user=owner, url="https://news.example.com/old-vec", title="old", embedding=vec(1),
+                               embedding_model="paraphrase-multilingual-mpnet-base-v2")
+        out = self.run_cmd("--quick")
+        self.assertIn("[WARN] 데이터: 예전 모델로 만든 벡터 1개", out)
 
     def test_openai_failure_is_detected(self):
         with mock.patch("news.ai_service.get_completion", return_value=healthcheck_cmd.OPENAI_FAILURE_TEXT):
@@ -1014,7 +1025,7 @@ class KnowledgeGraphTests(TestCase):
             v = centers[i % 3] + rng.normal(scale=0.6, size=768)   # 세 묶음 → 묶음 안에서는 가깝다
             Article.objects.create(
                 user=cls.user, url=f"https://news.example.com/g{i}", title=f"g{i}", status=Article.Status.SAVED,
-                category="경제" if i % 2 else "IT", embedding_pytorch=v.tolist(),
+                category="경제" if i % 2 else "IT", embedding=v.tolist(),
                 entities={"ORG": ["삼성전자", "한국은행"]} if i < 3 else {},
             )
         Article.objects.create(user=cls.user, url="https://news.example.com/novec", title="no vector",
@@ -1027,10 +1038,10 @@ class KnowledgeGraphTests(TestCase):
 
     def old_semantic_pairs(self):
         """예전 구현(기사마다 pgvector 쿼리)을 그대로 재현한 기준값."""
-        qs = Article.objects.filter(user=self.user, status=Article.Status.SAVED).exclude(embedding_pytorch__isnull=True)
+        qs = Article.objects.filter(user=self.user, status=Article.Status.SAVED).exclude(embedding__isnull=True)
         pairs = set()
         for a in qs:
-            sims = qs.annotate(distance=CosineDistance("embedding_pytorch", a.embedding_pytorch)).exclude(id=a.id) \
+            sims = qs.annotate(distance=CosineDistance("embedding", a.embedding)).exclude(id=a.id) \
                      .filter(distance__lt=data_views.DISTANCE_THRESHOLD).order_by("distance")[:data_views.MAX_SEMANTIC_LINKS]
             for s in sims:
                 if a.id < s.id:
@@ -1055,7 +1066,7 @@ class KnowledgeGraphTests(TestCase):
         before = count()
         for i in range(10):
             Article.objects.create(user=self.user, url=f"https://news.example.com/more{i}", title="more",
-                                   status=Article.Status.SAVED, embedding_pytorch=vec(i + 3))
+                                   status=Article.Status.SAVED, embedding=vec(i + 3))
         self.assertEqual(count(), before)
 
     def test_helper_edge_cases(self):
@@ -1217,7 +1228,7 @@ class AccountDataTests(TestCase):
         cls.admin = User.objects.create_superuser("rss_admin", password=None)
         cls.demo = User.objects.create_user(DEMO_USERNAME)
         Article.objects.create(user=cls.me, url="https://news.example.com/mine", title="내 기사", summary="요약",
-                               status=Article.Status.SAVED, embedding_pytorch=vec(1), content="본문")
+                               status=Article.Status.SAVED, embedding=vec(1), content="본문")
         Article.objects.create(user=cls.other, url="https://news.example.com/theirs", title="남의 기사")
         cls.rss = Article.objects.create(user=cls.admin, url="https://news.example.com/rss", title="공용 RSS",
                                          source=Article.Source.RSS_CRAWLED)
@@ -1279,3 +1290,193 @@ class AccountDataTests(TestCase):
         r = browser.post("/api/news/me/delete/", _json.dumps({"confirm": "DELETE"}), content_type="application/json")
         self.assertEqual(r.status_code, 403)                        # CSRF 토큰 없이 다른 사이트가 지우게 할 수 없다
         self.assertTrue(get_user_model().objects.filter(pk=self.me.pk).exists())
+
+
+# ---------------------------------------------------------------------------
+# 임베딩을 OpenAI text-embedding-3-large(768차원)로 바꿈 (평가: docs/eval/embeddings/REPORT.md)
+# ---------------------------------------------------------------------------
+from news.models import UserProfile as _Profile  # noqa: E402
+from news.recommendation import rebuild_user_vectors  # noqa: E402
+
+MPNET = "paraphrase-multilingual-mpnet-base-v2"
+
+
+def fake_embeddings_response(texts):
+    """client.embeddings.create 응답 흉내. 순서를 뒤섞어 돌려준다 (index로 다시 맞추는지 확인)."""
+    data = [SimpleNamespace(index=i, embedding=[float(i)] * 768) for i in range(len(texts))]
+    return SimpleNamespace(data=list(reversed(data)))
+
+
+class EmbeddingFunctionTests(SimpleTestCase):
+    def test_input_is_title_and_first_1000_chars_without_category(self):
+        art = SimpleNamespace(title=" 제목\n", content="가" * 1500, summary="요약", category="IT/테크")
+        text = ai_service.article_embedding_input(art)
+        self.assertEqual(text, "제목. " + "가" * 1000)
+
+    def test_short_or_missing_content_falls_back_to_summary(self):
+        for content in (None, "", "짧은 본문"):
+            with self.subTest(content=content):
+                art = SimpleNamespace(title="제목", content=content, summary="요약\n둘째 줄", category="x")
+                self.assertEqual(ai_service.article_embedding_input(art), "제목. 요약 둘째 줄")
+        self.assertEqual(ai_service.embedding_input("제목만", ""), "제목만")
+
+    def test_embed_texts_batches_and_requests_768_dimensions(self):
+        texts = [f"글 {i}" for i in range(250)]
+        with mock.patch.object(ai_service.client.embeddings, "create",
+                               side_effect=lambda **kw: fake_embeddings_response(kw["input"])) as create:
+            vectors = ai_service.embed_texts(texts)
+        self.assertEqual([len(c.kwargs["input"]) for c in create.call_args_list], [100, 100, 50])
+        for c in create.call_args_list:
+            self.assertEqual((c.kwargs["model"], c.kwargs["dimensions"]), ("text-embedding-3-large", 768))
+        self.assertEqual(len(vectors), 250)
+        self.assertEqual(vectors[1][0], 1.0)          # 응답 순서가 섞여도 입력 순서대로
+        self.assertEqual(vectors[101][0], 1.0)
+
+    def test_get_embedding_returns_none_on_empty_or_failure(self):
+        with mock.patch.object(ai_service.client.embeddings, "create", side_effect=RuntimeError("down")) as create:
+            self.assertIsNone(ai_service.get_embedding("기사"))
+            self.assertIsNone(ai_service.get_embedding("  "))
+        self.assertEqual(create.call_count, 1)        # 빈 글은 API를 부르지 않음
+
+
+class VectorizeArticlesCommandTests(TestCase):
+    """vectorize_articles: 없는 벡터·예전 모델 벡터를 바꾸고, 다 바꾸면 취향 벡터를 다시 만든다."""
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.owner = User.objects.create_user("vec_owner")
+        cls.reader = User.objects.create_user("vec_reader")
+        mk = lambda n, **kw: Article.objects.create(user=cls.owner, url=f"https://news.example.com/v{n}",
+                                                   title=f"기사{n}", content="본문 " * 100, **kw)
+        cls.missing = mk(1)
+        cls.old_a = mk(2, embedding=vec(2), embedding_model=MPNET)
+        cls.old_b = mk(3, embedding=vec(3), embedding_model=MPNET)
+        cls.current = mk(4, embedding=vec(4), embedding_model=ai_service.EMBEDDING_MODEL)
+        _Profile.objects.create(user=cls.reader, embedding_user=vec(99))   # 예전 모델 공간의 취향 벡터
+
+    def fake_embed(self, texts):
+        self.embedded += list(texts)
+        return [vec(1000 + int(t.split(".")[0].removeprefix("기사"))) if t.startswith("기사") else vec(5000)
+                for t in texts]
+
+    def setUp(self):
+        self.embedded = []
+        patcher = mock.patch.object(ai_service, "embed_texts", side_effect=self.fake_embed)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_cmd(self, *args):
+        out = StringIO()
+        call_command("vectorize_articles", *args, stdout=out)
+        return out.getvalue()
+
+    def test_converts_missing_and_old_model_vectors_only(self):
+        out = self.run_cmd()
+        self.assertIn("대상 3개 (예전 모델 벡터 2개 포함)", out)
+        for art, n in ((self.missing, 1), (self.old_a, 2), (self.old_b, 3)):
+            art.refresh_from_db()
+            self.assertEqual(art.embedding_model, ai_service.EMBEDDING_MODEL)
+            self.assertTrue(np.allclose(art.embedding, vec(1000 + n)))
+        self.current.refresh_from_db()
+        self.assertTrue(np.allclose(self.current.embedding, vec(4)))   # 이미 지금 모델이면 건드리지 않음
+        self.assertEqual(len(self.embedded), 3)
+        self.assertIn("대상 0개", self.run_cmd())
+
+    def test_failure_keeps_finished_batches_and_resumes(self):
+        calls = {"n": 0}
+
+        def flaky(texts):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise RuntimeError("network")
+            return self.fake_embed(texts)
+
+        with mock.patch.object(ai_service, "EMBEDDING_BATCH_SIZE", 1), \
+             mock.patch.object(ai_service, "embed_texts", side_effect=flaky):
+            with self.assertRaises(CommandError):
+                self.run_cmd()
+        self.missing.refresh_from_db()
+        self.assertEqual(self.missing.embedding_model, ai_service.EMBEDDING_MODEL)   # 첫 묶음은 저장됨
+        self.old_a.refresh_from_db()
+        self.assertEqual(self.old_a.embedding_model, MPNET)
+        out = self.run_cmd()                                                          # 다시 실행하면 남은 것만
+        self.assertIn("대상 2개", out)
+        self.assertEqual(Article.objects.exclude(embedding_model=ai_service.EMBEDDING_MODEL).count(), 0)
+
+    def test_profiles_rebuilt_only_when_no_old_vectors_remain(self):
+        out = self.run_cmd("--limit", "2")
+        self.assertIn("취향 벡터는 아직 그대로", out)
+        self.assertTrue(np.allclose(_Profile.objects.get(user=self.reader).embedding_user, vec(99)))
+        out = self.run_cmd()
+        self.assertIn("취향 벡터 다시 만듦", out)
+        self.assertIsNone(_Profile.objects.get(user=self.reader).embedding_user)    # 읽기 기록이 없으면 비움
+
+
+class RebuildUserVectorsTests(TestCase):
+    """읽기 기록을 시간순으로 다시 따라가 취향 벡터를 만든다 (로그 API와 같은 반영 비율)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("replay_user")
+        cls.a = Article.objects.create(user=cls.user, url="https://news.example.com/r1", title="r1",
+                                       embedding=vec(1), embedding_model=ai_service.EMBEDDING_MODEL)
+        cls.b = Article.objects.create(user=cls.user, url="https://news.example.com/r2", title="r2",
+                                       embedding=vec(2), embedding_model=ai_service.EMBEDDING_MODEL)
+        t0 = dj_tz.now() - dj_tz.timedelta(days=1)
+        rows = [  # (분, 기사, 행동, 체류 시간)
+            (0, cls.a, "SAVE", 999),        # 첫 기록 → 그대로 시작
+            (1, cls.a, "CLICK", 10),        # 클릭은 반영 안 함
+            (2, cls.b, "READ", 999),        # 요약 → 0.5
+            (3, None, "READ", 20),          # 외부 기사 정독 → 0.05 (제목·설명을 임베딩)
+            (4, cls.b, "READ", 5),          # 15초 이하 READ는 0
+        ]
+        for minute, art, action, dwell in rows:
+            log = UserActionLog.objects.create(
+                user=cls.user, article=art, article_url=art.url if art else "https://elsewhere.example.com/x",
+                action=action, dwell_time=dwell, title="외부 기사 제목" if art is None else "", description="설명")
+            UserActionLog.objects.filter(pk=log.pk).update(timestamp=t0 + dj_tz.timedelta(minutes=minute))
+
+    def test_replays_logs_with_same_weights_as_log_api(self):
+        embed = mock.Mock(return_value=[vec(3)])
+        result = rebuild_user_vectors(embed=embed)
+        embed.assert_called_once_with(["외부 기사 제목. 설명"])
+        expected = np.array(vec(1))
+        expected = expected * 0.5 + np.array(vec(2)) * 0.5
+        expected = expected * 0.95 + np.array(vec(3)) * 0.05
+        self.assertTrue(np.allclose(_Profile.objects.get(user=self.user).embedding_user, expected))
+        self.assertEqual(result, {"users": 1, "logs": 3, "external": 1})
+
+
+@mock.patch("news.knowledge_bridge.get_completion_cached", return_value="(설명)")
+class BridgeThresholdTests(TestCase):
+    """Bridge는 평가로 정한 거리 문턱보다 먼 기사를 연결하지 않는다 (예전 0.65는 무관한 기사가 대부분 통과)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("bridge_user")
+        cls.anchor = Article.objects.create(user=cls.user, url="https://news.example.com/anchor", title="앵커",
+                                            region="KR", summary="s", embedding=np.eye(768)[0].tolist(),
+                                            embedding_model=ai_service.EMBEDDING_MODEL)
+
+    def make(self, distance):
+        """앵커와 코사인 거리가 정확히 distance인 기사."""
+        e1, e2 = np.eye(768)[0], np.eye(768)[1]
+        cos = 1 - distance
+        return Article.objects.create(
+            user=self.user, url=f"https://news.example.com/t{distance}", title=f"거리 {distance}", region="KR",
+            summary="s", embedding=(cos * e1 + np.sqrt(1 - cos ** 2) * e2).tolist(),
+            embedding_model=ai_service.EMBEDDING_MODEL)
+
+    def verdict(self):
+        return knowledge_bridge.get_slot_b_verdict(self.user, self.anchor, "KR", [self.user.id], [self.anchor.id])
+
+    def test_far_article_is_not_connected(self, gpt):
+        self.make(0.55)                       # 예전 문턱(0.65)이면 통과했을 거리
+        self.assertIsNone(self.verdict())
+        gpt.assert_not_called()
+
+    def test_close_article_is_connected(self, gpt):
+        self.make(0.30)
+        self.assertIsNotNone(self.verdict())
+        gpt.assert_called_once()

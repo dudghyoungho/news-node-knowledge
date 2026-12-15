@@ -68,7 +68,7 @@ It supports two news regions, **Korea (KR)** and **Australia (AU)**, with region
 
 ### 3. Interactive Knowledge Graph
 * **Category clusters (blue):** articles grouped around their topic nodes.
-* **Semantic links (red, dashed):** each article is linked to its nearest saved article when their cosine distance is below 0.45 (similarity ≈ 0.55 or higher), using the 768-dimension local embeddings.
+* **Semantic links (red, dashed):** each article is linked to its nearest saved article when their cosine distance is below 0.40 (similarity 0.60 or higher), a threshold chosen from the embedding evaluation below.
 * **Shared-entity links (green, dashed):** articles that share at least two named entities (e.g. `#OpenAI`, `#SamAltman`).
 
 ### 4. AI Librarian Dashboard
@@ -106,7 +106,7 @@ A single Django application (monolith) running in Docker Compose on one server.
 graph LR
     User((User)) -->|Chrome Extension / Browser| NPM[Nginx Proxy Manager<br/>HTTPS]
     NPM --> Django[Django + DRF<br/>gunicorn 1 worker x 4 threads]
-    Django -->|classify, summarize, explain| OpenAI[OpenAI API<br/>gpt-4o-mini]
+    Django -->|classify, summarize, explain| OpenAI[OpenAI API<br/>gpt-4o-mini, text-embedding-3-large]
     Django -->|login| Google[Google OAuth2]
     Django -->|vector search| DB[(PostgreSQL 15<br/>+ pgvector)]
     Cron[Daily cron<br/>RSS + embeddings] --> Django
@@ -114,14 +114,14 @@ graph LR
     subgraph In-process
         Crawler[Article extractor<br/>trafilatura]
         NER[spaCy NER<br/>ko / en]
-        Emb[Local embeddings<br/>multilingual mpnet, 768d]
     end
-    Django --> Crawler --> NER --> Emb --> DB
+    Django --> Crawler --> NER --> DB
+    Django -->|embeddings 768d| OpenAI
 ```
 
 * **Frontend:** Chrome Extension (Manifest V3) and server-rendered Django templates (Tailwind, Chart.js, force-graph; third-party scripts are version-pinned and served locally).
 * **Backend:** Django REST Framework (token and session auth) for summarization, saving, reading logs, graph data, recommendations and Bridge.
-* **Data:** PostgreSQL with `pgvector` (768d local embeddings used for search; 1536d OpenAI embeddings kept as a backup), entities stored as JSON.
+* **Data:** PostgreSQL with `pgvector` (768d OpenAI `text-embedding-3-large` vectors, each tagged with the model that produced it), entities stored as JSON.
 
 ---
 
@@ -131,7 +131,7 @@ graph LR
 |---|---|
 | Backend | Python 3.11, Django 5.2 LTS, Django REST Framework, gunicorn, whitenoise |
 | Database | PostgreSQL 15 + pgvector 0.5.1 |
-| AI / NLP | OpenAI `gpt-4o-mini` (classification, summary, explanations), sentence-transformers `paraphrase-multilingual-mpnet-base-v2`, spaCy `ko_core_news_sm` / `en_core_web_sm` |
+| AI / NLP | OpenAI `gpt-4o-mini` (classification, summary, explanations), OpenAI `text-embedding-3-large` at 768 dimensions (search, graph, Bridge, recommendations), spaCy `ko_core_news_sm` / `en_core_web_sm` |
 | Collection | requests, trafilatura, BeautifulSoup, feedparser |
 | Frontend | Django templates, Tailwind, Chart.js, d3 + force-graph |
 | Extension | Chrome Manifest V3 |
@@ -144,6 +144,7 @@ graph LR
 What keeps the service safe and maintainable, beyond the features:
 
 * **Security:** server-side URL fetching is restricted to public addresses (SSRF protection), Google login checks the token audience, users can only see their own articles plus shared RSS articles, API rate limits protect the GPT budget, and the dashboard is opened with a 60-second one-time code instead of a token in the URL.
+* **Embedding choice by evaluation:** six embedding models were compared on 1,200 real Korean and English articles. Each model's top-3 neighbours were pooled into 328 pairs, graded by GPT-4o, and 40 of them were checked blind (90% exact agreement). `text-embedding-3-large` (768d) beat the previous local model on top-3 precision (0.29 → 0.37, bootstrap 95% CI excludes zero) and on separating related from unrelated pairs (AUC 0.83 → 0.93). Graph and Bridge distance thresholds were re-set from the same labels. Removing the local model cut the web process from about 1 GB to under 300 MB. Script: `scripts/eval/embedding_eval.py`.
 * **Tests and CI:** Django test suite against a real PostgreSQL + pgvector database, run on every push by GitHub Actions together with lint and a `healthcheck` command.
 * **Operations:** daily database backups with a restore check (`scripts/backup_db.sh`, `scripts/verify_backup.sh`), a daily RSS + embedding job with a GPT cost cap (`scripts/daily_jobs.sh`), pinned dependency and image versions, and a one-command health check (`python backend/manage.py healthcheck`).
 

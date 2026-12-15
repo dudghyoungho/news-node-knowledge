@@ -1,12 +1,86 @@
 import numpy as np
-from .models import UserProfile
+from .models import UserActionLog, UserProfile
+
+# 읽기 기록 → 취향 벡터에 반영하는 비율. 로그 API(views/log_views.py)와 다시 만들기가 같은 값을 쓴다.
+SUMMARY_DWELL = 999       # 확장에서 "요약" 버튼을 누르면 체류 시간을 이 값으로 보낸다
+READ_MIN_DWELL = 15       # 이 초보다 오래 머물면 정독(READ)
+WEIGHT_SUMMARY = 0.5
+WEIGHT_READ = 0.05
+WEIGHT_SAVE = 0.2
+
+
+def classify_dwell(dwell_time):
+    """체류 시간 → (행동, 반영 비율). 7~15초 클릭은 기록만 하고 취향에 반영하지 않는다."""
+    if dwell_time == SUMMARY_DWELL:
+        return UserActionLog.ActionType.READ, WEIGHT_SUMMARY
+    if dwell_time > READ_MIN_DWELL:
+        return UserActionLog.ActionType.READ, WEIGHT_READ
+    return UserActionLog.ActionType.CLICK, 0.0
+
+
+def log_weight(log):
+    """저장된 로그 하나의 반영 비율 (다시 만들기용)."""
+    if log.action == UserActionLog.ActionType.SAVE:
+        return WEIGHT_SAVE
+    if log.action == UserActionLog.ActionType.READ:
+        return classify_dwell(log.dwell_time or 0)[1]
+    return 0.0
+
+
+def moving_average(current, article_vector, weight):
+    """New = Old * (1-w) + New * w. 아직 벡터가 없으면 기사 벡터로 시작한다."""
+    if current is None:
+        return np.asarray(article_vector, dtype=float)
+    return np.asarray(current, dtype=float) * (1 - weight) + np.asarray(article_vector, dtype=float) * weight
+
+
+def rebuild_user_vectors(embed=None):
+    """
+    읽기 기록을 시간순으로 다시 따라가 모든 사용자의 취향 벡터를 새로 만든다.
+    임베딩 모델을 바꾼 뒤에 부른다 (예전 모델 공간의 취향 벡터는 새 기사 벡터와 비교할 수 없다).
+
+    - 내부 기사 로그: 그 기사의 지금 벡터를 쓴다.
+    - 외부 기사 로그(기사 연결 없음): 로그에 남은 제목·설명을 임베딩한다 (embed: 글 목록 → 벡터 목록).
+    - 반영할 기록이 없는 사용자는 벡터를 비운다(처음 사용자처럼 최신 기사를 추천받음).
+    돌려주는 값: {"users": 바뀐 사용자 수, "logs": 반영한 로그 수, "external": 새로 임베딩한 외부 기사 수}
+    """
+    from . import ai_service
+    embed = embed or ai_service.embed_texts
+
+    logs = [log for log in UserActionLog.objects.select_related("article").order_by("timestamp", "id")
+            if log_weight(log) > 0]
+    external = [log for log in logs if log.article_id is None or log.article.embedding is None]
+    texts = [ai_service.embedding_input(log.title, log.description) for log in external]
+    wanted = [i for i, t in enumerate(texts) if len((external[i].title or "")) > 2 or len(external[i].description or "") > 10]
+    vectors = dict(zip(wanted, embed([texts[i] for i in wanted]))) if wanted else {}
+    external_vec = {external[i].id: v for i, v in vectors.items()}
+
+    per_user, used = {}, 0
+    for log in logs:
+        vec = log.article.embedding if log.article_id and log.article.embedding is not None else external_vec.get(log.id)
+        if vec is None:
+            continue
+        per_user[log.user_id] = moving_average(per_user.get(log.user_id), vec, log_weight(log))
+        used += 1
+
+    changed = 0
+    for profile in UserProfile.objects.all():
+        new = per_user.pop(profile.user_id, None)
+        profile.embedding_user = None if new is None else new.tolist()
+        profile.save(update_fields=["embedding_user", "updated_at"])
+        changed += 1
+    for user_id, new in per_user.items():
+        UserProfile.objects.create(user_id=user_id, embedding_user=new.tolist())
+        changed += 1
+    return {"users": changed, "logs": used, "external": len(external_vec)}
+
 
 def update_user_vector(user, article_vector, weight=0.1):
     """
     유저가 기사를 읽거나 저장했을 때, 유저의 취향 벡터를 업데이트합니다.
     weight: 반영 비율 (CLICK=0.01, READ=0.05, SAVE=0.2 추천)
     """
-    if not article_vector:
+    if article_vector is None or len(article_vector) == 0:
         return
 
     profile, created = UserProfile.objects.get_or_create(user=user)
@@ -19,11 +93,7 @@ def update_user_vector(user, article_vector, weight=0.1):
         return
 
     # 2. 이동 평균 (Moving Average) 계산
-    # New Vector = (Old * (1-w)) + (New * w)
-    current_vec = np.array(profile.embedding_user)
-    target_vec = np.array(article_vector)
-    
-    new_vec = (current_vec * (1 - weight)) + (target_vec * weight)
+    new_vec = moving_average(profile.embedding_user, article_vector, weight)
     
     # 벡터 저장
     profile.embedding_user = new_vec.tolist()
