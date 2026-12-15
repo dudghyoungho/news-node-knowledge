@@ -267,7 +267,7 @@ def vec(seed):
     return (v / np.linalg.norm(v)).tolist()
 
 
-@mock.patch("news.knowledge_bridge.get_completion", return_value="(test comment)")
+@mock.patch("news.knowledge_bridge.get_completion_cached", return_value="(test comment)")
 class CrossUserIsolationTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -584,7 +584,7 @@ class UnauthenticatedAccessTests(TestCase):
             ("post", "/api/news/summarize/"), ("post", "/api/news/save/"), ("post", "/api/news/logs/"),
             ("get", "/api/news/stats/"), ("get", "/api/news/graph/data/"),
             ("get", "/api/news/articles/1/bridge/"), ("get", "/api/news/rag/review/"),
-            ("get", "/api/news/rag/external/"),
+            ("get", "/api/news/rag/external/"), ("post", "/api/news/auth/dashboard-code/"),
         ]
         for method, path in cases:
             with self.subTest(path=path):
@@ -990,3 +990,209 @@ class UpdateEntitiesCommandTests(TestCase):
             call_command("update_entities", "--all", stdout=StringIO())
             filled.refresh_from_db()
             self.assertEqual(filled.entities, {"ORG": ["삼성전자"]})
+
+
+# ---------------------------------------------------------------------------
+# [성-3] 지식 그래프: 기사마다 보내던 유사도 쿼리(N+1)를 메모리 계산으로
+# ---------------------------------------------------------------------------
+from django.db import connection as _connection  # noqa: E402
+from django.test.utils import CaptureQueriesContext  # noqa: E402
+from pgvector.django import CosineDistance  # noqa: E402
+
+from news.graph_service import nearest_semantic_pairs  # noqa: E402
+from news.views import data_views  # noqa: E402
+
+
+class KnowledgeGraphTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("graph_user")
+        rng = np.random.default_rng(7)
+        centers = rng.normal(size=(3, 768))
+        for i in range(12):
+            v = centers[i % 3] + rng.normal(scale=0.6, size=768)   # 세 묶음 → 묶음 안에서는 가깝다
+            Article.objects.create(
+                user=cls.user, url=f"https://news.example.com/g{i}", title=f"g{i}", status=Article.Status.SAVED,
+                category="경제" if i % 2 else "IT", embedding_pytorch=v.tolist(),
+                entities={"ORG": ["삼성전자", "한국은행"]} if i < 3 else {},
+            )
+        Article.objects.create(user=cls.user, url="https://news.example.com/novec", title="no vector",
+                               status=Article.Status.SAVED)
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def old_semantic_pairs(self):
+        """예전 구현(기사마다 pgvector 쿼리)을 그대로 재현한 기준값."""
+        qs = Article.objects.filter(user=self.user, status=Article.Status.SAVED).exclude(embedding_pytorch__isnull=True)
+        pairs = set()
+        for a in qs:
+            sims = qs.annotate(distance=CosineDistance("embedding_pytorch", a.embedding_pytorch)).exclude(id=a.id) \
+                     .filter(distance__lt=data_views.DISTANCE_THRESHOLD).order_by("distance")[:data_views.MAX_SEMANTIC_LINKS]
+            for s in sims:
+                if a.id < s.id:
+                    pairs.add((a.id, s.id, round(1 - s.distance, 2)))
+        return pairs
+
+    def test_semantic_links_match_old_per_article_queries(self):
+        r = self.client.get("/api/news/graph/data/")
+        self.assertEqual(r.status_code, 200)
+        links = r.json()["links"]
+        new = {(int(l["source"].split("_")[1]), int(l["target"].split("_")[1]), l["value"])
+               for l in links if l["type"] == "semantic"}
+        self.assertTrue(new)                       # 시험 데이터에 실제로 연결이 생긴다
+        self.assertEqual(new, self.old_semantic_pairs())
+        self.assertTrue(any(l["type"] == "shared_entity" for l in links))   # 다른 연결은 그대로
+
+    def test_query_count_does_not_grow_with_articles(self):
+        def count():
+            with CaptureQueriesContext(_connection) as ctx:
+                self.assertEqual(self.client.get("/api/news/graph/data/").status_code, 200)
+            return len(ctx)
+        before = count()
+        for i in range(10):
+            Article.objects.create(user=self.user, url=f"https://news.example.com/more{i}", title="more",
+                                   status=Article.Status.SAVED, embedding_pytorch=vec(i + 3))
+        self.assertEqual(count(), before)
+
+    def test_helper_edge_cases(self):
+        self.assertEqual(nearest_semantic_pairs([], 0.45), [])
+        self.assertEqual(nearest_semantic_pairs([(1, [1.0, 0.0])], 0.45), [])
+        # 0벡터는 어떤 기사와도 연결되지 않는다
+        self.assertEqual(nearest_semantic_pairs([(1, [0.0, 0.0]), (2, [0.0, 0.0])], 0.45), [])
+        # 같은 방향이면 거리 0으로 연결, 작은 id가 앞
+        [(a, b, d)] = nearest_semantic_pairs([(5, [1.0, 1.0]), (2, [2.0, 2.0])], 0.45)
+        self.assertEqual((a, b), (2, 5))
+        self.assertAlmostEqual(d, 0.0)
+
+
+# ---------------------------------------------------------------------------
+# [성-4] 대시보드를 열 때마다 GPT를 다시 부르지 않기
+# ---------------------------------------------------------------------------
+from news import ai_service, knowledge_bridge, rag_service  # noqa: E402
+
+
+class CompletionCacheTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_same_prompt_calls_gpt_once(self):
+        with mock.patch.object(ai_service, "get_completion", return_value="답") as gpt:
+            self.assertEqual(ai_service.get_completion_cached("p1", system_role="r"), "답")
+            self.assertEqual(ai_service.get_completion_cached("p1", system_role="r"), "답")
+            self.assertEqual(gpt.call_count, 1)
+            ai_service.get_completion_cached("p2", system_role="r")       # 다른 프롬프트
+            ai_service.get_completion_cached("p1", system_role="other")   # 다른 역할
+            self.assertEqual(gpt.call_count, 3)
+
+    def test_failure_is_not_cached(self):
+        with mock.patch.object(ai_service, "get_completion", return_value=ai_service.COMPLETION_FAILURE_TEXT) as gpt:
+            ai_service.get_completion_cached("p")
+            ai_service.get_completion_cached("p")
+        self.assertEqual(gpt.call_count, 2)
+
+    def test_bridge_and_keywords_use_the_cache(self):
+        self.assertIs(knowledge_bridge.get_completion_cached, ai_service.get_completion_cached)
+        self.assertIs(rag_service.get_completion_cached, ai_service.get_completion_cached)
+
+
+class DailyReviewCacheTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("review_user")
+        for i in range(3):
+            Article.objects.create(user=cls.user, url=f"https://news.example.com/r{i}", title=f"r{i}",
+                                   summary="요약", status=Article.Status.SAVED, region="KR",
+                                   created_at=dj_tz.now() - dj_tz.timedelta(days=3))
+
+    def setUp(self):
+        cache.clear()
+
+    def test_same_review_all_day_and_new_one_next_day(self):
+        with mock.patch.object(rag_service, "get_completion", return_value="질문입니다") as gpt:
+            first = rag_service.review_past_knowledge(self.user, "KR")
+            for _ in range(3):
+                again = rag_service.review_past_knowledge(self.user, "KR")
+                self.assertEqual((again["article"].id, again["comment"]), (first["article"].id, first["comment"]))
+            self.assertEqual(gpt.call_count, 1)
+            tomorrow = dj_tz.localdate() + dj_tz.timedelta(days=1)
+            with mock.patch.object(rag_service.timezone, "localdate", return_value=tomorrow):
+                rag_service.review_past_knowledge(self.user, "KR")
+            self.assertEqual(gpt.call_count, 2)
+
+    def test_failed_gpt_answer_is_not_fixed_for_the_day(self):
+        with mock.patch.object(rag_service, "get_completion", return_value=ai_service.COMPLETION_FAILURE_TEXT) as gpt:
+            rag_service.review_past_knowledge(self.user, "KR")
+            rag_service.review_past_knowledge(self.user, "KR")
+        self.assertEqual(gpt.call_count, 2)
+
+    def test_deleted_article_gets_a_new_review(self):
+        with mock.patch.object(rag_service, "get_completion", return_value="질문") as gpt:
+            first = rag_service.review_past_knowledge(self.user, "KR")
+            Article.objects.filter(id=first["article"].id).delete()
+            second = rag_service.review_past_knowledge(self.user, "KR")
+        self.assertNotEqual(second["article"].id, first["article"].id)
+        self.assertEqual(gpt.call_count, 2)
+
+
+
+# ---------------------------------------------------------------------------
+# [보-5] 대시보드 진입: 영구 토큰 대신 일회용 코드
+# ---------------------------------------------------------------------------
+from django.test import Client  # noqa: E402
+from rest_framework.authtoken.models import Token as _Token  # noqa: E402
+
+
+# 화면을 그리는 테스트: 운영의 Manifest 저장소는 collectstatic 결과가 있어야 하므로, 테스트에서는 일반 저장소를 쓴다
+PLAIN_STATIC = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+
+
+@override_settings(STORAGES=PLAIN_STATIC)
+class DashboardCodeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("dash_user")
+        cls.token = _Token.objects.create(user=cls.user)
+
+    def setUp(self):
+        cache.clear()
+
+    def issue(self):
+        api = APIClient()
+        api.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        r = api.post("/api/news/auth/dashboard-code/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data["expires_in"], 60)
+        self.assertNotEqual(r.data["code"], self.token.key)
+        return r.data["code"]
+
+    def test_code_logs_in_once_and_url_has_no_secret(self):
+        code = self.issue()
+        browser = Client()
+        r = browser.get(f"/api/news/dashboard/?code={code}&region=AU")
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "/api/news/dashboard/?region=AU")    # 주소에 코드·토큰 없음
+        self.assertEqual(browser.get(r["Location"]).status_code, 200)        # 세션으로 로그인됨
+        # 같은 코드는 두 번 쓸 수 없다
+        stranger = Client()
+        r2 = stranger.get(f"/api/news/dashboard/?code={code}")
+        self.assertEqual((r2.status_code, r2["Location"]), (302, "/"))
+
+    def test_expired_or_unknown_code_goes_to_landing(self):
+        code = self.issue()
+        cache.clear()                                                          # 60초가 지난 것과 같음
+        r = Client().get(f"/api/news/dashboard/?code={code}")
+        self.assertEqual((r.status_code, r["Location"]), (302, "/"))
+        r = Client().get("/api/news/dashboard/?code=" + "x" * 500)
+        self.assertEqual((r.status_code, r["Location"]), (302, "/"))
+
+    def test_legacy_token_url_still_works_for_old_extension(self):
+        browser = Client()
+        r = browser.get(f"/api/news/dashboard/?token={self.token.key}&region=KR")
+        self.assertEqual((r.status_code, r["Location"]), (302, "/api/news/dashboard/?region=KR"))
+        self.assertEqual(browser.get(r["Location"]).status_code, 200)

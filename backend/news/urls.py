@@ -18,6 +18,7 @@ urlpatterns = [
 
     # 1-1. Demo Login
     path('auth/demo/', auth_views.demo_login, name='demo_login'),
+    path('auth/dashboard-code/', auth_views.dashboard_code, name='dashboard_code'),
 
     # 2. 익스텐션 기능 (article_views)
     path('summarize/', article_views.summarize, name='summarize'), 

@@ -1,14 +1,20 @@
 from django.http import JsonResponse
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
-from pgvector.django import CosineDistance
 from ..models import Article
 from itertools import combinations # [NEW] 기사 쌍(Pair) 조합을 위해 추가
+from ..graph_service import nearest_semantic_pairs
+
+DISTANCE_THRESHOLD = 0.45   # 코사인 거리. 유사도로는 약 0.55 이상
+MAX_SEMANTIC_LINKS = 1      # 기사마다 가장 가까운 기사 하나만
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_knowledge_graph(request):
-    articles = Article.objects.filter(user=request.user, status=Article.Status.SAVED)
+    # 그래프에 필요한 열만 읽는다 (본문·벡터 두 벌은 크다)
+    articles = Article.objects.filter(user=request.user, status=Article.Status.SAVED).only(
+        "id", "title", "url", "summary", "thumbnail_url", "category", "entities"
+    )
 
     nodes = []
     links = []
@@ -104,27 +110,14 @@ def get_knowledge_graph(request):
     # ==========================================
     # 2. 벡터 기반 의미적 연결 (Semantic Links) 생성
     # ==========================================
-    articles_with_embedding = articles.exclude(embedding_pytorch__isnull=True)
-    
-    DISTANCE_THRESHOLD = 0.45  
-    MAX_SEMANTIC_LINKS = 1    
-
-    for article in articles_with_embedding:
-        similar_articles = articles_with_embedding.annotate(
-            distance=CosineDistance('embedding_pytorch', article.embedding_pytorch)
-        ).exclude(
-            id=article.id 
-        ).filter(
-            distance__lt=DISTANCE_THRESHOLD 
-        ).order_by('distance')[:MAX_SEMANTIC_LINKS] 
-
-        for sim_art in similar_articles:
-            if article.id < sim_art.id:
-                links.append({
-                    "source": f"article_{article.id}",
-                    "target": f"article_{sim_art.id}",
-                    "value": round(1 - sim_art.distance, 2), 
-                    "type": "semantic" 
-                })
+    # 예전에는 기사마다 DB에 유사도 쿼리를 따로 보냈다(N+1, [성-3]). 이제 벡터를 한 번에 읽어 메모리에서 계산한다.
+    vectors = list(articles.exclude(embedding_pytorch__isnull=True).values_list("id", "embedding_pytorch"))
+    for a_id, b_id, distance in nearest_semantic_pairs(vectors, DISTANCE_THRESHOLD, MAX_SEMANTIC_LINKS):
+        links.append({
+            "source": f"article_{a_id}",
+            "target": f"article_{b_id}",
+            "value": round(1 - distance, 2),
+            "type": "semantic"
+        })
 
     return JsonResponse({"nodes": nodes, "links": links})

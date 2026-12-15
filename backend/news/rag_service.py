@@ -8,9 +8,10 @@ import random
 from datetime import timedelta
 from django.utils import timezone
 from django.conf import settings
+from django.core.cache import cache
 from .models import Article, UserActionLog
 from .access import visible_articles
-from .ai_service import get_completion  # ai_service에서 가져오기
+from .ai_service import COMPLETION_FAILURE_TEXT, get_completion, get_completion_cached
 from pgvector.django import CosineDistance
 
 
@@ -139,10 +140,23 @@ def search_newsapi(keyword):
 # ---------------------------------------------------------
 # 4. [Feature] 과거 기사 복기 (review_past_knowledge)
 # ---------------------------------------------------------
+REVIEW_CACHE_SECONDS = 26 * 3600   # 하루 + 여유. 날짜가 키에 들어가므로 다음 날엔 새로 만든다
+
+
 def review_past_knowledge(user, region='KR'):
     """
     [Upgrade] Hallucination 방지를 위한 Grounding 강화 버전
+
+    "오늘의 복습": 사용자·지역·날짜마다 한 번만 고르고 GPT를 부른다 ([성-4]).
+    예전에는 대시보드를 열 때마다 기사와 질문 방식을 새로 뽑아 GPT를 다시 불렀다.
     """
+    cache_key = f"review:{user.pk}:{region}:{timezone.localdate().isoformat()}"
+    cached = cache.get(cache_key)
+    if cached:
+        article = Article.objects.filter(id=cached["article_id"], user=user, status=Article.Status.SAVED).first()
+        if article:   # 그사이 기사를 지웠으면 새로 만든다
+            return {"article": article, "comment": cached["comment"], "mode": cached["mode"]}
+
     now = timezone.now()
     threshold_time = now - timedelta(days=1) 
 
@@ -235,11 +249,14 @@ def review_past_knowledge(user, region='KR'):
         else:
             final_comment = f"{emoji} {comment}"
             
+        if comment and comment != COMPLETION_FAILURE_TEXT:   # 실패한 답은 오늘 하루 고정하지 않는다
+            cache.set(cache_key, {"article_id": target.id, "comment": final_comment, "mode": selected_mode},
+                      REVIEW_CACHE_SECONDS)
     except Exception as e:
         # logger.error(f"복기 생성 실패: {e}")
         final_comment = "Do you remember this?" if region == 'AU' else "이 기사, 기억나시나요?"
     
-    return {"article": target, "comment": final_comment}
+    return {"article": target, "comment": final_comment, "mode": selected_mode}
 
 # ---------------------------------------------------------
 # 5. [Feature] 외부 기사 추천 (recommend_external_articles)
@@ -275,7 +292,7 @@ def recommend_external_articles(user, region='KR'):
                     "출력: 키워드1, 키워드2, 키워드3 (콤마로만 구분)."
                 )
             
-            response = get_completion(prompt).strip()
+            response = get_completion_cached(prompt).strip()   # 최근 기사 목록이 같으면 같은 키워드 재사용
             # 따옴표 제거 및 분리
             keywords = [k.strip().replace('"', '').replace("'", "") for k in response.split(',')]
         except Exception as e:

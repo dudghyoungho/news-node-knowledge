@@ -322,14 +322,26 @@ document.addEventListener('DOMContentLoaded', () => {
     // 8. Dashboard Link
     // ----------------------------------------------------------------
     if (btnGraph) {
-        btnGraph.addEventListener('click', () => {
+        btnGraph.addEventListener('click', async () => {
             if (!userToken) {
                 alert("Login required.");
                 return;
             }
-            // 일반 대시보드로 이동 (데모 계정도 로그인이 되어 있으므로 정상 작동)
-            const targetUrl = `${SERVER_URL}/api/news/dashboard/?token=${userToken}&region=${currentRegion}`;
-            chrome.tabs.create({ url: targetUrl });
+            // 대시보드 진입: 영구 토큰 대신 60초짜리 일회용 코드를 주소에 싣는다
+            // (주소는 브라우저 기록·서버 접근 로그에 남기 때문)
+            try {
+                const res = await fetch(`${SERVER_URL}/api/news/auth/dashboard-code/`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Token ${userToken}` }
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const { code } = await res.json();
+                const targetUrl = `${SERVER_URL}/api/news/dashboard/?code=${encodeURIComponent(code)}&region=${currentRegion}`;
+                chrome.tabs.create({ url: targetUrl });
+            } catch (e) {
+                console.error('Dashboard open failed:', e);
+                alert("Could not open the dashboard. Please try again.");
+            }
         });
     }
 });

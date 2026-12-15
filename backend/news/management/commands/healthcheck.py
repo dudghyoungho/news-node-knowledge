@@ -25,7 +25,7 @@ from news.models import Article
 INSECURE_DEFAULT_KEY = "django-insecure-default-key-for-dev"
 RSS_STALE_DAYS = 3
 EMBEDDING_DIM = 768
-OPENAI_FAILURE_TEXT = "답변을 생성하지 못했습니다."   # ai_service.get_completion이 실패할 때 돌려주는 문장
+from news.ai_service import COMPLETION_FAILURE_TEXT as OPENAI_FAILURE_TEXT  # noqa: E402  get_completion 실패 문장
 
 
 class Command(BaseCommand):

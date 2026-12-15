@@ -5,7 +5,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.views.decorators.csrf import csrf_exempt # [필수] CSRF 면제
 from rest_framework.decorators import api_view, permission_classes, authentication_classes, throttle_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
 from rest_framework import status
@@ -13,7 +13,7 @@ from rest_framework import status
 from django.shortcuts import render, redirect
 from django.contrib.auth import login
 
-from ..access import DEMO_USERNAME
+from ..access import DASHBOARD_CODE_SECONDS, DEMO_USERNAME, issue_dashboard_code
 from ..throttles import AuthIPThrottle
 
 User = get_user_model()
@@ -117,3 +117,16 @@ def demo_login(request):
         'username': user.username,
         'message': '데모 계정으로 로그인되었습니다.'
     }, status=status.HTTP_200_OK)
+
+
+# =============================================================
+# 대시보드 진입용 일회용 코드 ([보-5])
+# =============================================================
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def dashboard_code(request):
+    """API 토큰으로 로그인한 확장·랜딩이 대시보드를 열 때 쓴다. 60초 안에 한 번만 쓸 수 있다."""
+    return Response({
+        'code': issue_dashboard_code(request.user),
+        'expires_in': DASHBOARD_CODE_SECONDS,
+    })

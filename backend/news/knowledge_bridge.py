@@ -7,7 +7,7 @@ from pgvector.django import CosineDistance
 # UserActionLog를 포함하여 필요한 모델 임포트
 from .models import Article, UserActionLog
 from .access import visible_articles
-from .ai_service import get_completion
+from .ai_service import get_completion_cached
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +181,7 @@ def get_slot_a_origin(user, anchor, region, combined_user_ids):
         )
 
     try:
-        comment = get_completion(prompt, system_role=system_role)
+        comment = get_completion_cached(prompt, system_role=system_role)
     except:
         comment = "관련된 소식입니다." if region == 'KR' else "Related news."
 
@@ -279,7 +279,7 @@ def get_slot_b_verdict(user, anchor, region, combined_user_ids, exclude_ids):
         )
 
     try:
-        comment = get_completion(prompt, system_role=system_role)
+        comment = get_completion_cached(prompt, system_role=system_role)
     except:
         comment = "흥미로운 비교 기사입니다." if region == 'KR' else "Interesting comparison."
 

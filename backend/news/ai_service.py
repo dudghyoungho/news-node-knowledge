@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.core.cache import cache
+import hashlib
 import os
 import json
 import threading
@@ -12,6 +14,13 @@ client = OpenAI(api_key=settings.OPENAI_API_KEY)
 if not settings.configured:
     import dotenv
     dotenv.load_dotenv()
+
+# 대화형 GPT 모델 이름은 여기 한 곳에서만 정한다 ([최-2]). 바꾸려면 환경변수 OPENAI_CHAT_MODEL
+CHAT_MODEL = os.environ.get("OPENAI_CHAT_MODEL", "gpt-4o-mini")
+# get_completion이 실패했을 때 돌려주는 문장 (캐시하지 않음, healthcheck도 이 값으로 실패를 판단)
+COMPLETION_FAILURE_TEXT = "답변을 생성하지 못했습니다."
+# 같은 프롬프트의 GPT 답을 재사용하는 기간 ([성-4])
+COMPLETION_CACHE_SECONDS = 7 * 24 * 3600
 
 _local_embedding_model = None
 # gunicorn 스레드 여러 개가 처음에 동시에 부를 때 모델(약 1GB)을 두 번 올리지 않도록
@@ -93,7 +102,7 @@ def classify_news(text, region='KR'):
 
         # JSON 응답을 강제하기 위해 response_format 사용 (GPT-4o/3.5-turbo 지원)
         completion = client.chat.completions.create(
-            model="gpt-4o-mini",
+            model=CHAT_MODEL,
             messages=[
                 {"role": "system", "content": system_instruction},
                 {"role": "user", "content": short_text}
@@ -150,7 +159,7 @@ def summarize_stream(text, region='KR'):
     try:
         # OpenAI API 호출 (스트리밍 모드)
         stream = client.chat.completions.create(
-            model="gpt-4o-mini", 
+            model=CHAT_MODEL, 
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": text}
@@ -226,7 +235,7 @@ def get_completion(prompt, system_role=None, temperature=0.7):
 
     try:
         completion = client.chat.completions.create(
-            model="gpt-4o-mini",
+            model=CHAT_MODEL,
             messages=[
                 {"role": "system", "content": system_role},
                 {"role": "user", "content": prompt}
@@ -238,4 +247,21 @@ def get_completion(prompt, system_role=None, temperature=0.7):
 
     except Exception as e:
         print(f"GPT 응답 생성 실패: {e}")
-        return "답변을 생성하지 못했습니다."
+        return COMPLETION_FAILURE_TEXT
+
+
+def get_completion_cached(prompt, system_role=None, temperature=0.7, ttl=COMPLETION_CACHE_SECONDS):
+    """get_completion과 같지만, 똑같은 요청(모델·온도·역할·프롬프트)의 답은 ttl 동안 다시 부르지 않는다 ([성-4]).
+
+    대시보드를 열 때마다 같은 기사 쌍의 Bridge 설명, 같은 최근 기사 목록의 키워드를 GPT에 다시 묻던 것을 줄인다.
+    캐시는 settings.CACHES(지금은 프로세스 메모리)라서 web을 재시작하면 비워진다. 실패한 답은 캐시하지 않는다.
+    """
+    raw = f"{CHAT_MODEL}|{temperature}|{system_role}|{prompt}"
+    key = "gpt:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    answer = get_completion(prompt, system_role=system_role, temperature=temperature)
+    if answer and answer != COMPLETION_FAILURE_TEXT:
+        cache.set(key, answer, ttl)
+    return answer
