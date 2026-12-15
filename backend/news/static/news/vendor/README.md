@@ -11,10 +11,15 @@
 | `chart-4.6.3.umd.min.js` | https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js | MIT |
 | `tailwind-play-3.4.17.js` | https://cdn.tailwindcss.com/3.4.17 | MIT |
 
+`chart-4.6.3.umd.min.js`는 원본에서 마지막 줄 `//# sourceMappingURL=chart.umd.min.js.map` 하나만 지웠다.
+운영 정적 파일 저장소(CompressedManifest)는 JS가 가리키는 파일이 없으면 collectstatic을 멈추고, 그러면 web이 뜨지 않는다(2026-12-15).
+소스맵은 개발자 도구에서만 쓰므로 화면에는 영향이 없다. 파일을 새로 받을 때도 이 줄을 지운다(`ProductionCollectstaticTests`가 확인).
+원본 sha256: `aa7281a46b2bee72d57d87f710ff7d4e085b6c44681b0eb79556dd2513c96ea8`
+
 Tailwind Play CDN은 공식 문서상 개발용이다(브라우저에서 CSS를 만든다). 운영용으로는 standalone CLI로 CSS를 빌드하는 것이 맞다 (`docs` 리팩터링 계획 1-9절).
 
 sha256:
-    aa7281a46b2bee72d57d87f710ff7d4e085b6c44681b0eb79556dd2513c96ea8  chart-4.6.3.umd.min.js
+    482a101829ffa052fc01e5e922febcd7813f9cff7d280ffabcb3746527eceeec  chart-4.6.3.umd.min.js
     912111098ea99503a6f4967361d2bbdc9dbf58cf9c678c8e27e5b02d1a07f0c1  d3-7.9.2.min.js
     dd7ed6871d5d715c1bf3d06281a652c9c77e613f445f31a48778e6ec07f46173  force-graph-1.52.1.min.js
     176e894661aa9cdc9a5cba6c720044cbbf7b8bd80d1c9a142a7c24b1b6c50d15  tailwind-play-3.4.17.js

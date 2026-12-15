@@ -1480,3 +1480,21 @@ class BridgeThresholdTests(TestCase):
         self.make(0.30)
         self.assertIsNotNone(self.verdict())
         gpt.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# 운영 정적 파일: collectstatic (2026-12-15 새 서버 리허설에서 발견)
+# 운영 저장소(CompressedManifest)는 JS·CSS가 가리키는 파일(소스맵 등)이 없으면 collectstatic을 멈추고,
+# 그러면 web이 뜨지 않는다. 로컬(DEBUG)·다른 테스트는 일반 저장소라 드러나지 않는다.
+# ---------------------------------------------------------------------------
+import tempfile  # noqa: E402
+
+from django.conf import settings as _settings  # noqa: E402
+
+
+class ProductionCollectstaticTests(SimpleTestCase):
+    def test_collectstatic_succeeds_with_production_storage(self):
+        self.assertEqual(_settings.STORAGES["staticfiles"]["BACKEND"],
+                         "whitenoise.storage.CompressedManifestStaticFilesStorage")
+        with tempfile.TemporaryDirectory() as root, override_settings(STATIC_ROOT=root):
+            call_command("collectstatic", interactive=False, verbosity=0)
