@@ -2,6 +2,7 @@ import calendar
 import feedparser
 import time
 import random
+import re
 import requests
 import logging
 from datetime import datetime, timezone as dt_timezone
@@ -34,7 +35,8 @@ def get_final_url(url):
         try:
             # interval: 1초 대기 (구글 차단 방지용 필수)
             decoded = gnewsdecoder(url, interval=1)
-            if decoded.get("status"):
+            # googlenewsdecoder 0.2.x는 성공을 "success"로, 예전 버전은 "status"로 알려 준다 (2026-12-15)
+            if (decoded.get("success") or decoded.get("status")) and decoded.get("decoded_url"):
                 real_url = decoded["decoded_url"]
                 # print(f"     🔍 Decoded Google Link: {real_url[:60]}...")
                 return real_url
@@ -46,12 +48,39 @@ def get_final_url(url):
     # 구글 뉴스가 아니거나 실패하면 원래 URL 반환
     return url
 
+# 이보다 본문이 짧은 RSS 기사는 저장하지 않는다 (2026-12-15).
+# 처음 RSS 방침은 "속보보다 분석·칼럼"이었다. 운영 DB에서 500자 미만은 대부분 [포토]·[영상]·한두 문장 속보였다.
+MIN_CONTENT_CHARS = 500
+
+# 한 번 실행에서 피드 하나가 저장할 수 있는 최대 기사 수 (2026-12-15).
+# rss_config는 분석 기사 비율이 높은 피드를 앞에 두는데, 앞 피드가 GPT 상한을 다 쓰면 뒤 피드가 매번 0개가 된다.
+PER_FEED_MAX = 40
+
+# 'Tue, 15 12 2026 18:15:18 +0900'처럼 월을 숫자로 쓰는 피드(노컷뉴스). feedparser가 읽지 못한다 (2026-12-15)
+_NUMERIC_MONTH_DATE = re.compile(r"^(?:\w{3},\s*)?\d{1,2} \d{1,2} \d{4} \d{2}:\d{2}:\d{2} [+-]\d{4}$")
+
+
+def _parse_numeric_month(raw):
+    raw = (raw or "").strip()
+    if not _NUMERIC_MONTH_DATE.match(raw):
+        return None
+    try:
+        return datetime.strptime(raw.split(",")[-1].strip(), "%d %m %Y %H:%M:%S %z").astimezone(dt_timezone.utc)
+    except ValueError:
+        return None
+
+
 def parse_feed_time(entry):
     """피드 항목의 발행(없으면 수정) 시각을 aware datetime(UTC)으로. 없거나 못 읽으면 None.
 
     feedparser의 *_parsed 값은 UTC 기준 struct_time이다. 예전 코드는 time.mktime(지역 시간으로 해석)과
     make_aware(Asia/Seoul)를 거쳐, 서버 시간대가 UTC일 때 실제보다 9시간 이른 시각으로 저장됐다.
     """
+    for key in ("published", "updated"):
+        raw = entry.get(key) if hasattr(entry, "get") else getattr(entry, key, None)
+        numeric = _parse_numeric_month(raw)
+        if numeric:
+            return numeric
     for key in ("published_parsed", "updated_parsed"):
         parsed = entry.get(key) if hasattr(entry, "get") else getattr(entry, key, None)
         if parsed:
@@ -105,7 +134,11 @@ def run_rss_collector(max_new=None):
             print(f"   -> Empty Feed")
             continue
 
+        saved_in_feed = 0
         for entry in feed.entries:
+            if saved_in_feed >= PER_FEED_MAX:
+                print(f"   -> 피드당 상한({PER_FEED_MAX}건) 도달, 다음 피드로")
+                break
             if not hasattr(entry, 'link'): continue
             
             raw_link = entry.link
@@ -130,6 +163,10 @@ def run_rss_collector(max_new=None):
 
             if not data or not data['content']:
                 print("     -> Failed (No Content)")
+                continue
+            if len(data['content']) < MIN_CONTENT_CHARS:
+                # 사진·영상·짧은 속보는 분석 기사가 아니므로 GPT 분류 전에 건너뛴다
+                print(f"     -> Skipped (Short: {len(data['content'])}자)")
                 continue
 
             # 4. AI 카테고리 분류 (GPT 호출 — 상한 확인)
@@ -190,6 +227,7 @@ def run_rss_collector(max_new=None):
                     entities=extracted_entities 
                 )
                 total_count += 1
+                saved_in_feed += 1
                 
                 time.sleep(random.uniform(1.0, 2.0))
                 

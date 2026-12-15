@@ -919,7 +919,7 @@ class PublishedDateParsingTests(SimpleTestCase):
 @mock.patch.object(rss_tasks, "extract_entities", return_value={})
 @mock.patch.object(rss_tasks, "get_final_url", side_effect=lambda url: url)
 @mock.patch.object(rss_tasks, "extract_article",
-                   side_effect=lambda url: {"title": f"제목 {url[-1]}", "content": "본문 " * 50, "thumbnail_url": None})
+                   side_effect=lambda url: {"title": f"제목 {url[-1]}", "content": "본문 " * 200, "thumbnail_url": None})
 @mock.patch.object(rss_tasks.requests, "get", return_value=SimpleNamespace(status_code=200, content=b""))
 @mock.patch.object(rss_tasks, "RSS_FEEDS", [{"name": "시험 피드", "url": "https://feed.example.com/rss",
                                              "region": "KR", "category_base": "경제"}])
@@ -950,6 +950,29 @@ class RssCollectorTests(TestCase):
         # 다음 실행에서는 남은 기사부터 이어서 수집
         added, gpt = self.collect([feed_entry(n) for n in range(1, 6)], max_new=2)
         self.assertEqual((added, Article.objects.count()), (2, 4))
+
+    def test_one_feed_cannot_use_the_whole_cap(self, *_):
+        # 피드 하나가 상한을 다 쓰면 뒤 피드는 매번 0개가 된다. 피드마다 PER_FEED_MAX까지만 (2026-12-15)
+        feeds = [{"name": f"피드 {i}", "url": f"https://feed.example.com/{i}", "region": "KR", "category_base": "경제"}
+                 for i in (1, 2)]
+        entries = {"https://feed.example.com/1": [feed_entry(n) for n in range(10, 16)],
+                   "https://feed.example.com/2": [feed_entry(n) for n in range(20, 26)]}
+        with mock.patch.object(rss_tasks, "RSS_FEEDS", feeds), mock.patch.object(rss_tasks, "PER_FEED_MAX", 2), \
+             mock.patch.object(rss_tasks.requests, "get", side_effect=lambda url, **kw: SimpleNamespace(status_code=200, content=url)), \
+             mock.patch.object(rss_tasks.feedparser, "parse", side_effect=lambda c: SimpleNamespace(entries=entries[c])), \
+             mock.patch.object(rss_tasks, "classify_news", return_value={"category": "경제", "type": "FACT"}):
+            added = rss_tasks.run_rss_collector(max_new=10)
+        self.assertEqual(added, 4)
+        urls = set(Article.objects.values_list("url", flat=True))
+        self.assertEqual(urls, {f"https://news.example.com/rss/{n}" for n in (10, 11, 20, 21)})
+
+    def test_short_article_is_skipped_before_gpt(self, _get, extract, *_):
+        # 사진·속보처럼 본문이 짧은 기사는 GPT 분류 전에 건너뛴다 (2026-12-15, 비용·품질)
+        extract.side_effect = lambda url: {"title": "제목", "thumbnail_url": None,
+                                           "content": "짧은 본문 " * 10 if url.endswith("1") else "본문 " * 200}
+        added, gpt = self.collect([feed_entry(1), feed_entry(2)], max_new=5)
+        self.assertEqual((added, gpt.call_count), (1, 1))
+        self.assertFalse(Article.objects.filter(url="https://news.example.com/rss/1").exists())
 
 
 class RssCommandTests(TestCase):
@@ -1498,3 +1521,52 @@ class ProductionCollectstaticTests(SimpleTestCase):
                          "whitenoise.storage.CompressedManifestStaticFilesStorage")
         with tempfile.TemporaryDirectory() as root, override_settings(STATIC_ROOT=root):
             call_command("collectstatic", interactive=False, verbosity=0)
+
+
+# ---------------------------------------------------------------------------
+# 구글 뉴스 주소 풀기 (2026-12-15 피드 점검에서 발견)
+# googlenewsdecoder 0.2.2는 성공을 {"success": True, "decoded_url": ...}로 알려 준다.
+# 예전 코드는 "status" 키만 봐서, 풀기에 성공해도 구글 주소 그대로 본문을 가져오려다 실패했다(구글 피드 3개 전부).
+# ---------------------------------------------------------------------------
+class GoogleNewsDecodeTests(SimpleTestCase):
+    GOOGLE = "https://news.google.com/rss/articles/CBMiAAA?oc=5"
+
+    def test_success_key_from_current_library(self):
+        with mock.patch.object(rss_tasks, "gnewsdecoder",
+                               return_value={"success": True, "decoded_url": "https://news.example.com/a/1"}):
+            self.assertEqual(rss_tasks.get_final_url(self.GOOGLE), "https://news.example.com/a/1")
+
+    def test_old_status_key_still_works(self):
+        with mock.patch.object(rss_tasks, "gnewsdecoder",
+                               return_value={"status": True, "decoded_url": "https://news.example.com/a/2"}):
+            self.assertEqual(rss_tasks.get_final_url(self.GOOGLE), "https://news.example.com/a/2")
+
+    def test_failure_keeps_original_url(self):
+        with mock.patch.object(rss_tasks, "gnewsdecoder", return_value={"success": False, "message": "x"}):
+            self.assertEqual(rss_tasks.get_final_url(self.GOOGLE), self.GOOGLE)
+
+    def test_non_google_url_is_not_decoded(self):
+        with mock.patch.object(rss_tasks, "gnewsdecoder") as dec:
+            self.assertEqual(rss_tasks.get_final_url("https://news.example.com/b"), "https://news.example.com/b")
+            dec.assert_not_called()
+
+
+class NumericMonthFeedDateTests(SimpleTestCase):
+    """노컷뉴스 피드는 'Tue, 15 12 2026 18:15:18 +0900'처럼 월을 숫자로 쓴다.
+    feedparser는 이를 1월 1일로 잘못 읽어, 발행일이 틀린 채 저장될 뻔했다 (2026-12-15)."""
+
+    def test_numeric_month_is_parsed_correctly(self):
+        entry = feedparser.parse(
+            b'<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>'
+            b'<item><title>a</title><link>https://news.example.com/n/1</link>'
+            b'<pubDate>Tue, 15 12 2026 18:15:18 +0900</pubDate></item></channel></rss>'
+        ).entries[0]
+        self.assertEqual(rss_tasks.parse_feed_time(entry), _dt(2026, 12, 15, 9, 15, 18, tzinfo=_tz.utc))
+
+    def test_standard_rfc822_still_works(self):
+        entry = feedparser.parse(
+            b'<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>'
+            b'<item><title>a</title><link>https://news.example.com/n/2</link>'
+            b'<pubDate>Tue, 15 Dec 2026 05:34:14 +0000</pubDate></item></channel></rss>'
+        ).entries[0]
+        self.assertEqual(rss_tasks.parse_feed_time(entry), _dt(2026, 12, 15, 5, 34, 14, tzinfo=_tz.utc))
