@@ -1,7 +1,7 @@
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
-from pgvector.django import VectorField
+from pgvector.django import HnswIndex, VectorField
 
 # ==========================================
 # 1. UserProfile (User Tower) [신규 추가]
@@ -100,6 +100,17 @@ class Article(models.Model):
             models.Index(fields=['url']),
             models.Index(fields=['created_at']),
             models.Index(fields=['region']),
+            # 그래프 배경(공용 RSS 기사 중 가까운 것 찾기) 전용. 운영에서 전수 비교가 3초 걸렸다(2026-12-15).
+            # 공용 기사에만 거는 부분 인덱스라 source='RSS' 조건이 있는 질의만 쓴다.
+            # 추천·Bridge는 지역·기간·본 기사 조건을 붙여 정확히 비교해야 하므로 이 인덱스를 타지 않는다
+            # (pgvector 0.5.1의 HNSW는 조건을 인덱스 검색 뒤에 걸러서 결과가 모자랄 수 있음).
+            HnswIndex(
+                name='article_rss_embedding_hnsw',
+                fields=['embedding'],
+                opclasses=['vector_cosine_ops'],
+                m=16, ef_construction=64,
+                condition=models.Q(source='RSS'),
+            ),
         ]
         constraints = [
             models.UniqueConstraint(fields=['user', 'url'], name='unique_user_article_url')

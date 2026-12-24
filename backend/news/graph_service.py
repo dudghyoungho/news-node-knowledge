@@ -78,6 +78,9 @@ _MEDIA_KEYS = {re.sub(r"\s+", "", m).lower() for m in _MEDIA}
 # 어디에나 나오는 큰 장소·기관: 제목에 직접 나온 기사에서만 살린다 (예: "미국 대선" 기사의 미국)
 _GENERIC = {"미국", "한국", "호주", "정부", "국회", "청와대", "대통령실"}
 
+# 기사 속 익명 표기: 'A씨', 'B 씨', '김모씨', '이모 씨'. 기사마다 다른 사람이라 하나로 묶으면 틀린 선이 생긴다
+_ANONYMOUS = re.compile(r"^(?:[A-Za-z]{1,2}|[가-힣]모)\s*씨$")
+
 
 def _key(name):
     return re.sub(r"\s+", "", name).lower()
@@ -114,7 +117,7 @@ def rank_entities(title, content, entities):
             if not isinstance(raw, str):
                 continue
             label = re.sub(r"\s+", " ", raw).strip()
-            if len(label) < 2 or _key(label) in _MEDIA_KEYS:
+            if len(label) < 2 or _key(label) in _MEDIA_KEYS or _ANONYMOUS.match(label):
                 continue
             canonical = canonical_entity(label)
             in_title = label in title or canonical in title
@@ -162,7 +165,9 @@ def nearest_semantic_pairs(vectors, threshold, max_links=1):
 def nearest_background(mine_ids, per_article, threshold):
     """
     내 기사마다 가장 가까운 공용 RSS 기사 per_article개를 한 번의 쿼리로 찾는다.
-    [(내 기사 id, 공용 기사 id, 거리), ...] (거리 오름차순). 인덱스 없이 전수 비교(기사 수천 개 규모, HISTORY 1-4).
+    [(내 기사 id, 공용 기사 id, 거리), ...] (거리 오름차순).
+    공용 기사 전용 HNSW 부분 인덱스(article_rss_embedding_hnsw)를 쓴다. 인덱스 조건과 맞도록
+    source 값은 매개변수가 아니라 SQL 상수로 넣는다(코드 상수라 안전). 결과는 근사값(가장 가까운 것을 드물게 놓칠 수 있음).
     """
     if not mine_ids:
         return []
@@ -173,7 +178,7 @@ def nearest_background(mine_ids, per_article, threshold):
         CROSS JOIN LATERAL (
             SELECT a.id, a.embedding <=> m.embedding AS dist
             FROM {table} a
-            WHERE a.source = %s AND a.embedding IS NOT NULL AND a.embedding_model = %s
+            WHERE a.source = '{Article.Source.RSS_CRAWLED.value}' AND a.embedding IS NOT NULL AND a.embedding_model = %s
               AND NOT (a.id = ANY(%s))
             ORDER BY a.embedding <=> m.embedding
             LIMIT %s
@@ -182,7 +187,7 @@ def nearest_background(mine_ids, per_article, threshold):
         ORDER BY r.dist
     """
     with connection.cursor() as cursor:
-        cursor.execute(sql, [Article.Source.RSS_CRAWLED, EMBEDDING_MODEL, list(mine_ids), per_article,
+        cursor.execute(sql, [EMBEDDING_MODEL, list(mine_ids), per_article,
                              list(mine_ids), EMBEDDING_MODEL, threshold])
         return [(a, b, float(d)) for a, b, d in cursor.fetchall()]
 

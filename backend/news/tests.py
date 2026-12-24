@@ -1170,6 +1170,15 @@ class GraphEntityRuleTests(SimpleTestCase):
             self.assertEqual(graph_service.canonical_entity(a), graph_service.canonical_entity(b), (a, b))
         self.assertNotEqual(graph_service.canonical_entity("삼성전자"), graph_service.canonical_entity("삼성물산"))
 
+    def test_anonymized_people_are_dropped(self):
+        """기사 속 익명 표기('A씨', '김모 씨')는 기사마다 다른 사람이라 노드로 묶으면 안 된다 (운영 2026-12-15)."""
+        names = ["A씨", "B 씨", "김모씨", "이모 씨", "AB씨", "김길리"]
+        ranked = graph_service.rank_entities("A씨 사건", " ".join(names) * 2, {"PERSON": names})
+        self.assertEqual([label for _, label, _ in ranked], ["김길리"])
+        # 두 글자 영문 개체(MS, UK, EU)는 '씨'가 없으므로 남는다
+        ranked = graph_service.rank_entities("MS UK EU", "MS UK EU", {"ORG": ["MS", "EU"], "GPE": ["UK"]})
+        self.assertEqual(sorted(label for _, label, _ in ranked), ["EU", "MS", "UK"])
+
     def test_media_names_are_dropped(self):
         ranked = graph_service.rank_entities(
             "반도체 수출 회복", "연합뉴스 KBS뉴스 YTN 기자가 전했다. 삼성전자가 반도체 수출을 늘렸다.",
