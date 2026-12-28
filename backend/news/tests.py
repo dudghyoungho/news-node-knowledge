@@ -1744,3 +1744,57 @@ class NumericMonthFeedDateTests(SimpleTestCase):
             b'<pubDate>Tue, 15 Dec 2026 05:34:14 +0000</pubDate></item></channel></rss>'
         ).entries[0]
         self.assertEqual(rss_tasks.parse_feed_time(entry), _dt(2026, 12, 15, 5, 34, 14, tzinfo=_tz.utc))
+
+
+# ---------------------------------------------------------------------------
+# 대화형 GPT 모델 교체 (gpt-4o-mini 2027-01-14 종료 → gpt-6-luna)
+# ---------------------------------------------------------------------------
+def strict_chat_api(content="답"):
+    """
+    2026-12-28에 실제 API로 확인한 규칙을 흉내 낸다.
+    - gpt-6-luna: 추론을 끄지(reasoning_effort="none") 않으면 temperature를 받지 않는다 (400)
+    - gpt-4o-mini: reasoning_effort를 모른다 (400)
+    """
+    calls = []
+
+    def create(**kw):
+        calls.append(kw)
+        if kw["model"].startswith("gpt-4o"):
+            if "reasoning_effort" in kw:
+                raise RuntimeError("400 Unrecognized request argument supplied: reasoning_effort")
+        elif kw.get("reasoning_effort") != "none" and "temperature" in kw:
+            raise RuntimeError("400 Unsupported value: 'temperature'")
+        if kw.get("stream"):
+            return iter([SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=content))])])
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+    return mock.patch.object(ai_service.client.chat.completions, "create", side_effect=create), calls
+
+
+class ChatModelTests(SimpleTestCase):
+    def test_default_model_is_not_the_retired_one(self):
+        self.assertEqual(ai_service.CHAT_MODEL, "gpt-6-luna")
+
+    def test_classification_works_and_is_not_the_silent_fallback(self):
+        # 오류가 나면 classify_news는 조용히 '일반/FACT'를 돌려준다. 그 값이 아닌 진짜 답이 와야 한다
+        patch, calls = strict_chat_api('{"category": "IT/테크", "type": "INSIGHT"}')
+        with patch:
+            self.assertEqual(ai_service.classify_news("본문"), {"category": "IT/테크", "type": "INSIGHT"})
+        self.assertEqual(calls[0]["temperature"], 0.1)
+
+    def test_every_chat_call_turns_reasoning_off(self):
+        # 추론을 켜 두면 추론 토큰이 출력 요금으로 붙고 느려진다
+        patch, calls = strict_chat_api("답")
+        with patch:
+            self.assertEqual(ai_service.get_completion("질문"), "답")
+            self.assertEqual("".join(ai_service.summarize_stream("본문")), "답")
+            ai_service.classify_news("본문")
+        self.assertEqual([c.get("reasoning_effort") for c in calls], ["none"] * 3)
+
+    def test_models_without_reasoning_can_still_be_configured(self):
+        # OPENAI_CHAT_MODEL=gpt-4o..., OPENAI_REASONING_EFFORT= (빈 값) 으로 되돌릴 수 있다
+        patch, calls = strict_chat_api("답")
+        with patch, mock.patch.object(ai_service, "CHAT_MODEL", "gpt-4o"), \
+                mock.patch.object(ai_service, "CHAT_REASONING_EFFORT", "", create=True):
+            self.assertEqual(ai_service.get_completion("질문"), "답")
+        self.assertNotIn("reasoning_effort", calls[0])

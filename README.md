@@ -58,7 +58,7 @@ It supports two news regions, **Korea (KR)** and **Australia (AU)**, with region
 ## Core Features
 
 ### 1. 1-Click AI Summary (Chrome Extension)
-* **3-line summary** of the current article, streamed as it is generated (`gpt-4o-mini`).
+* **3-line summary** of the current article, streamed as it is generated (`gpt-6-luna`).
 * **Save** the article with its category, article type (fact / insight / opinion / tutorial), named entities and thumbnail.
 * **Optional reading log**: dwell time is sent only when the user leaves reading-log collection turned on in the extension.
 
@@ -106,7 +106,7 @@ A single Django application (monolith) running in Docker Compose on one server.
 graph LR
     User((User)) -->|Chrome Extension / Browser| NPM[Nginx Proxy Manager<br/>HTTPS]
     NPM --> Django[Django + DRF<br/>gunicorn 1 worker x 4 threads]
-    Django -->|classify, summarize, explain| OpenAI[OpenAI API<br/>gpt-4o-mini, text-embedding-3-large]
+    Django -->|classify, summarize, explain| OpenAI[OpenAI API<br/>gpt-6-luna, text-embedding-3-large]
     Django -->|login| Google[Google OAuth2]
     Django -->|vector search| DB[(PostgreSQL 15<br/>+ pgvector)]
     Cron[Daily cron<br/>RSS + embeddings] --> Django
@@ -131,7 +131,7 @@ graph LR
 |---|---|
 | Backend | Python 3.11, Django 5.2 LTS, Django REST Framework, gunicorn, whitenoise |
 | Database | PostgreSQL 15 + pgvector 0.5.1 |
-| AI / NLP | OpenAI `gpt-4o-mini` (classification, summary, explanations), OpenAI `text-embedding-3-large` at 768 dimensions (search, graph, Bridge, recommendations), spaCy `ko_core_news_sm` / `en_core_web_sm` |
+| AI / NLP | OpenAI `gpt-6-luna` (classification, summary, explanations), OpenAI `text-embedding-3-large` at 768 dimensions (search, graph, Bridge, recommendations), spaCy `ko_core_news_sm` / `en_core_web_sm` |
 | Collection | requests, trafilatura, BeautifulSoup, feedparser |
 | Frontend | Django templates, Tailwind, Chart.js, d3 + force-graph |
 | Extension | Chrome Manifest V3 |

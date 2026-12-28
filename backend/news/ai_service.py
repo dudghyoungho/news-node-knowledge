@@ -17,7 +17,11 @@ if not settings.configured:
     dotenv.load_dotenv()
 
 # 대화형 GPT 모델 이름은 여기 한 곳에서만 정한다 ([최-2]). 바꾸려면 환경변수 OPENAI_CHAT_MODEL
-CHAT_MODEL = os.environ.get("OPENAI_CHAT_MODEL", "gpt-4o-mini")
+# gpt-4o-mini는 2027-01-14에 종료된다. OpenAI가 권한 대체 모델로 2026-12-28에 바꿨다.
+CHAT_MODEL = os.environ.get("OPENAI_CHAT_MODEL", "gpt-6-luna")
+# 답하기 전 추론(생각)의 양. 이 모델은 끄지 않으면 medium이 기본이라 추론 토큰이 출력 요금으로 붙고,
+# temperature를 보내면 400 오류가 난다. 추론을 모르는 모델(gpt-4o 계열)로 바꿀 때는 빈 값으로 둔다.
+CHAT_REASONING_EFFORT = os.environ.get("OPENAI_REASONING_EFFORT", "none")
 # get_completion이 실패했을 때 돌려주는 문장 (캐시하지 않음, healthcheck도 이 값으로 실패를 판단)
 COMPLETION_FAILURE_TEXT = "답변을 생성하지 못했습니다."
 # 같은 프롬프트의 GPT 답을 재사용하는 기간 ([성-4])
@@ -75,6 +79,13 @@ def get_embedding(text):
     except Exception:
         logger.exception("임베딩 실패")
         return None
+
+
+def _chat(messages, **options):
+    """대화형 GPT 호출은 모두 여기를 거친다. 모델마다 다른 옵션(추론 양)을 한 곳에서 붙인다."""
+    if CHAT_REASONING_EFFORT:
+        options["reasoning_effort"] = CHAT_REASONING_EFFORT
+    return client.chat.completions.create(model=CHAT_MODEL, messages=messages, **options)
 
 
 def classify_news(text, region='KR'):
@@ -137,9 +148,8 @@ def classify_news(text, region='KR'):
                 f"출력 형식: 오직 JSON만. 예시: {{\"category\": \"IT/테크\", \"type\": \"FACT\"}}"
             )
 
-        # JSON 응답을 강제하기 위해 response_format 사용 (GPT-4o/3.5-turbo 지원)
-        completion = client.chat.completions.create(
-            model=CHAT_MODEL,
+        # JSON 응답을 강제하기 위해 response_format 사용
+        completion = _chat(
             messages=[
                 {"role": "system", "content": system_instruction},
                 {"role": "user", "content": short_text}
@@ -195,8 +205,7 @@ def summarize_stream(text, region='KR'):
 
     try:
         # OpenAI API 호출 (스트리밍 모드)
-        stream = client.chat.completions.create(
-            model=CHAT_MODEL, 
+        stream = _chat(
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": text}
@@ -216,7 +225,7 @@ def summarize_stream(text, region='KR'):
 
 def get_completion(prompt, system_role=None, temperature=0.7):
     """
-    프롬프트를 받아 GPT-4o-mini의 답변을 반환합니다. (RAG 및 일반 대화용)
+    프롬프트를 받아 GPT(CHAT_MODEL)의 답변을 반환합니다. (RAG 및 일반 대화용)
     system_role을 인자로 받으므로, 호출하는 쪽(rag_views)에서 region에 맞게 메시지를 넣어주면 됩니다.
     """
     # 기본값 설정 (호출 시 None이면 한국어로 설정)
@@ -224,8 +233,7 @@ def get_completion(prompt, system_role=None, temperature=0.7):
         system_role = "당신은 유능한 지식 비서입니다."
 
     try:
-        completion = client.chat.completions.create(
-            model=CHAT_MODEL,
+        completion = _chat(
             messages=[
                 {"role": "system", "content": system_role},
                 {"role": "user", "content": prompt}
@@ -246,7 +254,7 @@ def get_completion_cached(prompt, system_role=None, temperature=0.7, ttl=COMPLET
     대시보드를 열 때마다 같은 기사 쌍의 Bridge 설명, 같은 최근 기사 목록의 키워드를 GPT에 다시 묻던 것을 줄인다.
     캐시는 settings.CACHES(지금은 프로세스 메모리)라서 web을 재시작하면 비워진다. 실패한 답은 캐시하지 않는다.
     """
-    raw = f"{CHAT_MODEL}|{temperature}|{system_role}|{prompt}"
+    raw = f"{CHAT_MODEL}|{CHAT_REASONING_EFFORT}|{temperature}|{system_role}|{prompt}"
     key = "gpt:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
     cached = cache.get(key)
     if cached is not None:

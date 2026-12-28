@@ -5,7 +5,7 @@
 #   0 19 * * * $HOME/news-node-knowledge/scripts/daily_jobs.sh >> $HOME/logs/daily_jobs.log 2>&1
 #
 # 환경변수 (모두 선택)
-#   RSS_MAX_NEW   한 번에 GPT로 분류할 새 기사 수 상한 (기본 300, gpt-4o-mini 기준 하루 약 $0.1)
+#   RSS_MAX_NEW   한 번에 GPT로 분류할 새 기사 수 상한 (기본 300, 하루 약 $0.1 이하)
 #   COMPOSE_FILE  compose 파일 (기본 docker-compose.prod.yml)
 #
 # - 저장 직후 백그라운드 스레드가 임베딩을 못 만들고 사라진 기사도 여기서 다시 채워진다([버-6]).
