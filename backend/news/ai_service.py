@@ -24,6 +24,25 @@ CHAT_MODEL = os.environ.get("OPENAI_CHAT_MODEL", "gpt-6-luna")
 CHAT_REASONING_EFFORT = os.environ.get("OPENAI_REASONING_EFFORT", "none")
 # get_completion이 실패했을 때 돌려주는 문장 (캐시하지 않음, healthcheck도 이 값으로 실패를 판단)
 COMPLETION_FAILURE_TEXT = "답변을 생성하지 못했습니다."
+
+# 요약 실패 안내. 오류 내용은 로그에만 남기고 화면에는 이 문장만 보낸다.
+SUMMARY_FAILED_TEXT = {
+    'KR': "요약하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    'AU': "Could not summarize this article. Please try again shortly.",
+}
+# 요약이 나오다가 끊겼을 때 글 끝에 붙인다. 이 문장이 든 글은 저장을 거절한다(is_cut_summary).
+SUMMARY_CUT_TEXT = {
+    'KR': "⚠️ 요약이 중간에 끊겼습니다. 저장하지 말고 다시 요약해 주세요.",
+    'AU': "⚠️ The summary was cut off. Please summarize again instead of saving.",
+}
+
+
+class SummaryFailed(Exception):
+    """요약을 끝까지 받지 못함. 원인은 이미 로그에 남겼다."""
+
+
+def is_cut_summary(text):
+    return any(notice in (text or "") for notice in SUMMARY_CUT_TEXT.values())
 # 같은 프롬프트의 GPT 답을 재사용하는 기간 ([성-4])
 COMPLETION_CACHE_SECONDS = 7 * 24 * 3600
 
@@ -183,6 +202,7 @@ def summarize_stream(text, region='KR'):
     """
     뉴스 본문을 받아 OpenAI로 3줄 요약하고, 결과를 실시간으로 스트리밍합니다.
     region에 따라 언어와 어조를 변경합니다.
+    실패하면(빈 답 포함) SummaryFailed를 던진다. 오류 문구를 요약문처럼 내보내면 기사 요약으로 저장된다.
     """
     # 전역 client 사용 권장 (함수 내 재선언 불필요)
     
@@ -217,15 +237,19 @@ def summarize_stream(text, region='KR'):
             stream=True,  # ★ 핵심: 한 번에 안 받고 줄줄이 받음
         )
 
-        # 조각(chunk)이 들어올 때마다 즉시 반환 (Generator)
+        # 조각(chunk)이 들어올 때마다 즉시 반환 (Generator). 첫 조각은 보통 빈 글자라 건너뛴다.
+        empty = True
         for chunk in stream:
-            if chunk.choices[0].delta.content is not None:
-                yield chunk.choices[0].delta.content
+            text_piece = chunk.choices[0].delta.content if chunk.choices else None
+            if text_piece:
+                empty = False
+                yield text_piece
+        if empty:
+            raise ValueError("빈 요약")
 
     except Exception as e:
         logger.exception("요약 실패")
-        error_msg = f"Error generating summary: {str(e)}" if region == 'AU' else f"AI 요약 중 오류가 발생했습니다: {str(e)}"
-        yield error_msg
+        raise SummaryFailed from e
 
 
 def get_completion(prompt, system_role=None, temperature=0.7):

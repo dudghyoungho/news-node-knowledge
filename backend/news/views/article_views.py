@@ -1,5 +1,7 @@
 import logging
 import threading
+from itertools import chain
+
 from django.shortcuts import get_object_or_404
 from django.http import StreamingHttpResponse 
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
@@ -13,10 +15,18 @@ from ..recommendation import WEIGHT_SAVE, update_user_vector
 from ..crawler import extract_article, parse_published_date
 from ..url_safety import validate_public_url, UnsafeURLError
 from ..throttles import SUMMARIZE_THROTTLES
-from ..ai_service import EMBEDDING_MODEL, article_embedding_input, classify_news, get_embedding, summarize_stream
+from ..ai_service import (
+    EMBEDDING_MODEL, SUMMARY_CUT_TEXT, SUMMARY_FAILED_TEXT, SummaryFailed,
+    article_embedding_input, classify_news, get_embedding, is_cut_summary, summarize_stream,
+)
 from ..nlp_utils import extract_entities # [New] NER 함수 임포트
 
 logger = logging.getLogger(__name__)
+
+
+def failure_text(texts, region):
+    return texts.get(region, texts['KR'])
+
 
 # =========================================================
 # 1. 요약 스트리밍 View
@@ -97,37 +107,40 @@ def summarize(request):
             defaults['published_at'] = published_at
         article, created = Article.objects.update_or_create(user=request.user, url=url, defaults=defaults)
 
-        # 4. 스트리밍 함수 정의
+        # 4. 첫 조각을 받아 본 뒤에 응답을 시작한다.
+        # 시작도 못 하고 실패하면 오류 응답(503)을 보내야 팝업이 저장 버튼을 보여 주지 않는다.
+        stream = summarize_stream(article.content, region=region)
+        try:
+            first_piece = next(stream)
+        except SummaryFailed:
+            return Response({'error': failure_text(SUMMARY_FAILED_TEXT, region)},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
         def stream_and_save():
-            full_summary_list = []
+            pieces = []
             try:
-                # 여기서 summarize_stream은 제너레이터(yield)
-                for chunk in summarize_stream(article.content, region=region):
-                    if isinstance(chunk, bytes):
-                        chunk_str = chunk.decode('utf-8')
-                        full_summary_list.append(chunk_str)
-                        yield chunk # 바이너리 그대로 전송
-                    else:
-                        full_summary_list.append(str(chunk))
-                        yield str(chunk) # 문자열 전송
-                
-                # 스트리밍 완료 후 1차 저장 (요약문만)
-                final_summary = "".join(full_summary_list)
-                if final_summary:
-                    article.summary = final_summary
-                    article.save()
-                    print(f"✅ [{region}] DB 요약 저장 완료 (길이: {len(final_summary)})")
-                
-            except Exception as e:
-                logger.exception("스트리밍 중 에러")
-                # 에러 메시지도 클라이언트에 전송
-                yield f"Error: {str(e)}"
+                for piece in chain([first_piece], stream):
+                    pieces.append(piece)
+                    yield piece
+            except SummaryFailed:
+                # 이미 보내기 시작해서 상태 코드를 바꿀 수 없다. 끊겼다고 알리고 저장하지 않는다.
+                yield f"\n\n{failure_text(SUMMARY_CUT_TEXT, region)}"
+                return
+
+            # 스트리밍 완료 후 1차 저장 (요약문만). 실패해도 화면의 요약은 온전하므로 글에 아무것도 덧붙이지 않는다.
+            try:
+                article.summary = "".join(pieces)
+                article.save()
+                print(f"✅ [{region}] DB 요약 저장 완료 (길이: {len(article.summary)})")
+            except Exception:
+                logger.exception("요약 1차 저장 실패")
 
         return StreamingHttpResponse(stream_and_save(), content_type='text/event-stream')
 
-    except Exception as e:
-        logger.error(f"🔥 요약 중 서버 에러: {str(e)}")
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception("요약 중 서버 에러")
+        return Response({'error': failure_text(SUMMARY_FAILED_TEXT, region)},
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # =========================================================
@@ -208,6 +221,10 @@ def save_article(request):
     
     if not url:
         return Response({'error': 'URL이 필요합니다.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # 팝업은 화면의 글을 그대로 보낸다. 중간에 끊긴 요약이면 저장하지 않는다.
+    if is_cut_summary(summary_text):
+        return Response({'error': failure_text(SUMMARY_CUT_TEXT, region)}, status=status.HTTP_409_CONFLICT)
 
     article = get_object_or_404(Article, user=request.user, url=url)
 

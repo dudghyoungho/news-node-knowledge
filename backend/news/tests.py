@@ -2127,7 +2127,8 @@ class OpenAIFailureIsLoggedTests(TestCase):
 
     def test_summary(self):
         with self.assertLogs("news.ai_service", "ERROR"):
-            self.assertIn("오류", "".join(ai_service.summarize_stream("본문", region="KR")))
+            with self.assertRaises(ai_service.SummaryFailed):   # 오류 문구를 요약문처럼 내보내지 않는다
+                list(ai_service.summarize_stream("본문", region="KR"))
 
     def test_completion(self):
         with self.assertLogs("news.ai_service", "ERROR"):
@@ -2227,3 +2228,94 @@ esac''',
     def test_unknown_check_name(self):
         done, ping = self.run_check("typo")
         self.assertEqual((done.returncode, ping), (64, ""))
+
+
+# ---------------------------------------------------------------------------
+# 요약 실패 문구를 기사 요약으로 저장하지 않기
+# ---------------------------------------------------------------------------
+def gpt_chunks(*texts, fail=False):
+    """OpenAI 스트리밍 응답 흉내. fail=True면 마지막에 끊긴다."""
+    for text in texts:
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text))])
+    if fail:
+        raise RuntimeError("secret-internal-detail")
+
+
+class SummaryFailureTests(TestCase):
+    URL = "https://news.example.com/article-1"
+
+    def setUp(self):
+        cache.clear()
+        self.alice = get_user_model().objects.create_user("alice")
+        self.client = APIClient()
+        self.client.force_authenticate(self.alice)
+        for name, value in (
+            ("extract_article", {"title": "제목", "content": "본문 " * 50, "thumbnail_url": None}),
+            ("classify_news", {"category": "IT/테크", "type": "FACT"}),
+            ("extract_entities", {}),
+        ):
+            patcher = mock.patch(f"news.views.article_views.{name}", return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def summarize(self, region="KR", **chat):
+        with fake_dns(PUBLIC), mock.patch.object(ai_service, "_chat", **chat):
+            r = self.client.post("/api/news/summarize/", {"url": self.URL, "region": region}, format="json")
+            body = b"".join(r.streaming_content).decode() if r.streaming else r.content.decode()
+        return r, body
+
+    def stored(self):
+        return Article.objects.get(user=self.alice, url=self.URL)
+
+    def test_call_failure_is_an_error_response_not_a_summary(self):
+        for region, word in (("KR", "요약하지 못했습니다"), ("AU", "Could not summarize")):
+            with self.subTest(region=region), self.assertLogs("news.ai_service", "ERROR"):
+                r, body = self.summarize(region, side_effect=RuntimeError("secret-internal-detail"))
+                self.assertEqual(r.status_code, 503)          # 팝업은 오류 응답이면 저장 버튼을 보여 주지 않는다
+                self.assertIn(word, r.json()["error"])
+                self.assertNotIn("secret-internal-detail", body)
+                self.assertFalse(self.stored().summary)
+
+    def test_empty_answer_is_a_failure(self):
+        with self.assertLogs("news.ai_service", "ERROR"):
+            r, _ = self.summarize(return_value=gpt_chunks("", None))
+        self.assertEqual(r.status_code, 503)
+        self.assertFalse(self.stored().summary)
+
+    def test_failure_keeps_an_earlier_summary(self):
+        Article.objects.create(user=self.alice, title="기사", url=self.URL, region="KR", summary="예전 요약",
+                               status=Article.Status.PENDING)
+        with self.assertLogs("news.ai_service", "ERROR"):
+            self.summarize(side_effect=RuntimeError("down"))
+        self.assertEqual(self.stored().summary, "예전 요약")
+
+    def test_cut_off_summary_is_not_stored_and_cannot_be_saved(self):
+        for region in ("KR", "AU"):
+            with self.subTest(region=region):
+                with self.assertLogs("news.ai_service", "ERROR"):
+                    r, body = self.summarize(region, return_value=gpt_chunks("첫째 줄", fail=True))
+                self.assertEqual(r.status_code, 200)          # 이미 보내기 시작해서 상태 코드는 못 바꾼다
+                self.assertTrue(body.startswith("첫째 줄"))
+                self.assertNotIn("secret-internal-detail", body)
+                self.assertFalse(self.stored().summary)
+
+                # 팝업은 화면의 글을 그대로 저장 요청으로 보낸다
+                with mock.patch("news.views.article_views.threading.Thread") as thread:
+                    r = self.client.post("/api/news/save/", {"url": self.URL, "summary": body, "region": region},
+                                         format="json")
+                self.assertEqual(r.status_code, 409)
+                self.assertIn("error", r.json())
+                self.assertEqual(self.stored().status, Article.Status.PENDING)
+                thread.assert_not_called()
+
+    def test_database_failure_after_the_summary_is_not_added_to_the_text(self):
+        broken = SimpleNamespace(content="본문", save=mock.Mock(side_effect=RuntimeError("secret-internal-detail")))
+        with mock.patch("news.views.article_views.Article.objects.update_or_create", return_value=(broken, True)), \
+             self.assertLogs("news.views.article_views", "ERROR"):
+            _, body = self.summarize(return_value=gpt_chunks("첫째 줄"))
+        self.assertEqual(body, "첫째 줄")
+
+    def test_normal_summary_still_works(self):
+        r, body = self.summarize(return_value=gpt_chunks("", "첫째 줄\n", "둘째 줄", None))
+        self.assertEqual((r.status_code, body), (200, "첫째 줄\n둘째 줄"))
+        self.assertEqual(self.stored().summary, body)
