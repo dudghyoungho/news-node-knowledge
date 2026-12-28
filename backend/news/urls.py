@@ -11,6 +11,7 @@ from .views import (
     page_views,
     log_views,
     account_views,
+    search_views,
 )
 
 urlpatterns = [
@@ -32,6 +33,8 @@ urlpatterns = [
     # [수정] 통계는 stats_views, 그래프 데이터는 data_views로 연결
     path('stats/', stats_views.get_dashboard_stats, name='dashboard_stats'),
     path('graph/data/', data_views.get_knowledge_graph, name='get_knowledge_graph'),
+
+    path('search/', search_views.search, name='search'),   # 내 서재 검색 ([기-5])
 
     # 4. RAG 기능 API (rag_views) - Bridge, Review, External
     path('articles/<int:article_id>/bridge/', rag_views.article_bridge_view, name='article-bridge'),

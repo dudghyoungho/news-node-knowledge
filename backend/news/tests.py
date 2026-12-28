@@ -1798,3 +1798,171 @@ class ChatModelTests(SimpleTestCase):
                 mock.patch.object(ai_service, "CHAT_REASONING_EFFORT", "", create=True):
             self.assertEqual(ai_service.get_completion("질문"), "답")
         self.assertNotIn("reasoning_effort", calls[0])
+
+
+# ---------------------------------------------------------------------------
+# [기-5] 내 서재 검색 1단계 (키워드)
+# ---------------------------------------------------------------------------
+import unicodedata  # noqa: E402
+
+from news import search_service  # noqa: E402
+
+
+class SearchTermTests(SimpleTestCase):
+    def hit(self, query, text):
+        return all(t.matches(text) for t in search_service.parse_terms(search_service.clean_query(query)))
+
+    def test_korean_matches_with_particles(self):
+        for text in ("금리가 올랐다", "기준금리를 동결", "금리"):
+            self.assertTrue(self.hit("금리", text), text)
+
+    def test_short_english_needs_whole_word(self):
+        self.assertTrue(self.hit("AI", "새 AI가 나왔다"))
+        self.assertTrue(self.hit("ai", "An AI model"))
+        self.assertFalse(self.hit("AI", "He said the rain"))
+        self.assertFalse(self.hit("US", "Tell us more"))        # 짧은 대문자 약어는 대소문자를 구분
+        self.assertFalse(self.hit("IT", "it is raining"))
+
+    def test_longer_english_matches_word_start(self):
+        self.assertTrue(self.hit("chip", "Chipmakers rally"))
+        self.assertFalse(self.hit("rate", "corporate profit"))
+
+    def test_korean_and_english_names_find_each_other(self):
+        self.assertTrue(self.hit("트럼프", "Trump signs order"))
+        self.assertTrue(self.hit("Trump", "트럼프 대통령이 서명"))
+        self.assertTrue(self.hit("일론 머스크", "Elon Musk said"))
+        self.assertTrue(self.hit("elon musk", "머스크가 말했다"))
+        self.assertFalse(self.hit("미국", "Join us today"))      # 별칭 US가 us에 걸리지 않는다
+
+    def test_alias_does_not_widen_to_a_part_of_the_query(self):
+        self.assertFalse(self.hit("삼성전자", "삼성생명 실적"))
+        self.assertTrue(self.hit("삼성", "삼성생명 실적"))
+
+    def test_query_cleaning(self):
+        self.assertEqual(search_service.clean_query("  금리 \x00\n 인상 "), "금리 인상")
+        self.assertEqual(search_service.clean_query(unicodedata.normalize("NFD", "금리")), "금리")
+        for bad in (None, 3, ["금리"], "", " 금 ", "\x00\x00\x00", "가" * 101):
+            with self.assertRaises(search_service.SearchQueryError, msg=repr(bad)):
+                search_service.clean_query(bad)
+
+    def test_highlight_parts_rebuild_the_text(self):
+        parts = search_service.highlight("미국 금리, 금리 인상", search_service.parse_terms("금리"))
+        self.assertEqual("".join(p["text"] for p in parts), "미국 금리, 금리 인상")
+        self.assertEqual([p["text"] for p in parts if p["hit"]], ["금리", "금리"])
+
+
+class SearchApiTests(TestCase):
+    URL = "/api/news/search/"
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.me = User.objects.create_user("search_me")
+        cls.other = User.objects.create_user("search_other")
+        cls.owner = User.objects.create_superuser("search_rss_owner", password=None)
+        cls.n = 0
+
+        def art(user, title, **kw):
+            cls.n += 1
+            kw.setdefault("status", Article.Status.SAVED)
+            return Article.objects.create(user=user, url=f"https://news.example.com/s{cls.n}", title=title, **kw)
+        rss = dict(source=Article.Source.RSS_CRAWLED, status=Article.Status.PENDING)
+        cls.in_body = art(cls.me, "본문에만", content="앞부분 " * 40 + "반도체를 만든다")
+        cls.in_summary = art(cls.me, "요약에만", summary="반도체 수출 증가")
+        cls.in_entity = art(cls.me, "개체에만", entities={"ORG": ["반도체협회"]})
+        cls.in_title = art(cls.me, "반도체 호황", content="삼성전자 실적")
+        cls.not_saved = art(cls.me, "반도체 요약만 함", status=Article.Status.PENDING)
+        cls.others = art(cls.other, "반도체 남의 기사")
+        cls.read_rss = art(cls.owner, "반도체 읽은 공용", **rss)
+        cls.public = art(cls.owner, "반도체 공용", **rss)
+        cls.public_body = art(cls.owner, "공용 본문에만", content="반도체", **rss)
+        UserActionLog.objects.create(user=cls.me, article=cls.read_rss, article_url=cls.read_rss.url,
+                                     action=UserActionLog.ActionType.READ, dwell_time=60)
+        UserActionLog.objects.create(user=cls.me, article=cls.others, article_url=cls.others.url,
+                                     action=UserActionLog.ActionType.READ, dwell_time=60)
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+
+    def search(self, q, **extra):
+        r = self.client.post(self.URL, {"q": q, **extra}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def ids(self, part):
+        return [i["id"] for i in part["items"]]
+
+    def test_my_articles_ranked_by_where_it_matched(self):
+        data = self.search("반도체")
+        self.assertEqual(self.ids(data["mine"]), [self.read_rss.id, self.in_title.id, self.in_entity.id,
+                                                  self.in_summary.id, self.in_body.id])
+        self.assertEqual([i["matched"] for i in data["mine"]["items"]],
+                         ["title", "title", "entities", "summary", "content"])
+
+    def test_never_shows_unsaved_or_other_peoples_articles(self):
+        data = self.search("반도체")
+        shown = self.ids(data["mine"]) + self.ids(data["public"])
+        self.assertNotIn(self.not_saved.id, shown)
+        self.assertNotIn(self.others.id, shown)
+
+    def test_public_section_is_separate_and_optional(self):
+        data = self.search("반도체")
+        self.assertEqual(self.ids(data["public"]), [self.public.id])   # 읽은 것은 위에, 본문에만 있는 것은 제외
+        self.assertNotIn("public", self.search("반도체", public=False))
+
+    def test_every_word_must_match_but_may_be_in_different_fields(self):
+        self.assertEqual(self.ids(self.search("반도체 삼성전자")["mine"]), [self.in_title.id])
+        self.assertEqual(self.search("반도체 없는말")["mine"]["total"], 0)
+
+    def test_snippet_shows_the_matching_part_of_the_body(self):
+        item = self.search("반도체")["mine"]["items"][-1]
+        self.assertIn({"text": "반도체", "hit": True}, item["snippet"])
+        self.assertTrue(item["snippet"][0]["text"].startswith("…"))
+
+    def test_entity_type_names_and_regex_characters_are_not_matched(self):
+        self.assertEqual(self.search("ORG")["mine"]["total"], 0)
+        for q in (".*", "(반도체", "[a-", "\\d+", "%%"):
+            self.assertEqual(self.search(q)["mine"]["total"], 0, q)
+
+    def test_bad_query_is_400_with_a_message(self):
+        for q in ("", "금", None, ["반도체"], "가" * 101):
+            r = self.client.post(self.URL, {"q": q}, format="json")
+            self.assertEqual(r.status_code, 400)
+            self.assertTrue(r.json()["error"])
+
+    def test_login_and_csrf_are_required_and_get_is_refused(self):
+        self.assertEqual(APIClient().post(self.URL, {"q": "반도체"}, format="json").status_code, 401)
+        self.assertEqual(self.client.get(self.URL + "?q=반도체").status_code, 405)
+        browser = APIClient(enforce_csrf_checks=True)
+        browser.force_login(self.me)
+        self.assertEqual(browser.post(self.URL, {"q": "반도체"}, format="json").status_code, 403)
+
+    def test_query_count_does_not_grow_with_articles(self):
+        def count():
+            with CaptureQueriesContext(_connection) as ctx:
+                self.search("반도체")
+            return len(ctx)
+        before = count()
+        for i in range(10):
+            Article.objects.create(user=self.me, url=f"https://news.example.com/more{i}", title=f"반도체 {i}",
+                                   status=Article.Status.SAVED)
+        self.assertEqual(count(), before)
+
+    def test_no_ai_call(self):
+        with mock.patch.object(ai_service, "client") as client:
+            self.search("반도체")
+        self.assertEqual(client.mock_calls, [])
+
+
+@override_settings(STORAGES=PLAIN_STATIC)
+class SearchPageTests(TestCase):
+    def test_dashboard_has_the_search_tab_in_both_languages(self):
+        user = get_user_model().objects.create_user("search_page")
+        browser = APIClient()
+        browser.force_login(user)
+        for region, label in (("KR", "서재 검색"), ("AU", "Library Search")):
+            html = browser.get(f"/api/news/dashboard/?region={region}").content.decode()
+            self.assertIn('id="view-search"', html)
+            self.assertIn(label, html)

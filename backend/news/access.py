@@ -14,11 +14,23 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db.models import Q
 
-from .models import Article
+from .models import Article, UserActionLog
 
 
 def visible_articles(user):
     return Article.objects.filter(Q(user=user) | Q(source=Article.Source.RSS_CRAWLED))
+
+
+def my_articles(user, seen_ids=None):
+    """
+    "내 기사": 내가 저장한 기사 + 내가 정독·저장한 공용 RSS 기사. 그래프와 서재 검색이 같은 기준을 쓴다.
+    요약만 하고 저장하지 않은 기사(PENDING)와 남의 개인 기사는 들어가지 않는다.
+    """
+    if seen_ids is None:
+        seen_ids = UserActionLog.seen_article_ids(user)
+    return Article.objects.filter(
+        Q(user=user, status=Article.Status.SAVED) | Q(id__in=seen_ids, source=Article.Source.RSS_CRAWLED)
+    )
 
 
 # 데모 계정: 랜딩 "View Live Demo"와 확장의 데모 로그인이 공유하는 계정

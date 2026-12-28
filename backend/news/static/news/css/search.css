@@ -1,0 +1,45 @@
+/* 서재 검색 탭 ([기-5]) */
+.search-view { position: relative; z-index: 10; height: 100vh; overflow-y: auto; box-sizing: border-box; padding: 40px; }
+.search-inner { max-width: 820px; margin: 0 auto; padding-bottom: 60px; }
+.search-heading { font-size: 26px; font-weight: 700; color: #fff; margin: 0 0 20px; }
+
+.search-form { display: flex; gap: 10px; }
+.search-input {
+    flex: 1; min-width: 0; box-sizing: border-box; padding: 13px 16px; font-size: 16px; color: #fff;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(116, 185, 255, 0.35); border-radius: 10px;
+}
+.search-input::placeholder { color: #8b9bb4; }
+.search-input:focus { outline: 2px solid #74b9ff; outline-offset: 1px; }
+.search-submit {
+    flex-shrink: 0; padding: 0 22px; font-size: 15px; font-weight: 700; color: #0b0c15; background: #74b9ff;
+    border: none; border-radius: 10px; cursor: pointer;
+}
+.search-submit:hover { background: #a3d0ff; }
+.search-submit:focus-visible, .search-item a:focus-visible, .search-item summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.search-status { min-height: 20px; margin: 14px 0 0; font-size: 14px; color: #a4b0be; }
+.search-status.error { color: #ff9f9f; }
+
+.search-group { margin-top: 26px; }
+.search-group h3 { margin: 0 0 12px; font-size: 16px; font-weight: 700; color: #e0e6ed; }
+.search-group h3 span { margin-left: 6px; font-size: 13px; font-weight: 500; color: #a4b0be; }
+.search-empty { margin: 0; font-size: 14px; color: #a4b0be; }
+
+.search-item {
+    margin-bottom: 12px; padding: 16px 18px; background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 10px; overflow-wrap: anywhere;
+}
+.search-group.public .search-item { background: transparent; }
+.search-title { font-size: 16px; font-weight: 700; line-height: 1.45; color: #fff; }
+.search-meta { margin-top: 5px; font-size: 13px; color: #a4b0be; }
+.search-snippet { margin: 9px 0 0; font-size: 14px; line-height: 1.6; color: #c8d0da; }
+.search-item mark { padding: 0 1px; color: inherit; background: rgba(253, 203, 110, 0.32); border-radius: 2px; }
+.search-item details { margin-top: 9px; font-size: 14px; color: #c8d0da; }
+.search-item summary { width: fit-content; cursor: pointer; color: #74b9ff; }
+.search-item details p { margin: 8px 0 0; line-height: 1.6; white-space: pre-line; }
+
+@media (max-width: 768px) {
+    .search-view { padding: 24px 16px; }
+    .search-heading { padding-left: 60px; line-height: 44px; font-size: 20px; }   /* 메뉴 버튼 자리 */
+    .search-submit { padding: 0 16px; }
+}

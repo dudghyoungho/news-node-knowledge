@@ -157,6 +157,7 @@ REST_FRAMEWORK = {
         'summarize_hour': '30/hour',       # 요약 (GPT)
         'summarize_day': '100/day',
         'ai': '60/hour',                   # Bridge 코멘트, rag/review, rag/external (GPT)
+        'search': '120/hour',              # 내 서재 검색
         'auth': '10/min',                  # 구글/데모 로그인 (IP별)
         'demo_summarize_ip': '5/day',      # 데모 계정 요약: 방문자 IP별
         'demo_summarize_total': '50/day',  # 데모 계정 요약: 전체 합계

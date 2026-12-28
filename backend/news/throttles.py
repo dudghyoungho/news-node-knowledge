@@ -7,6 +7,7 @@ API 호출 횟수 제한 (DRF throttle).
 - user                : 로그인 사용자의 전체 API (기본값, 모든 APIView에 적용)
 - summarize_hour/day  : 요약 (GPT 분류 + 요약)
 - ai                  : Bridge 코멘트, 복습 퀴즈, 외부 추천 (GPT 호출)
+- search              : 내 서재 검색
 - auth                : 구글/데모 로그인 (IP별)
 - demo_summarize_ip   : 데모 계정 요약 — 방문자 IP별
 - demo_summarize_total: 데모 계정 요약 — 데모 전체 합계
@@ -61,6 +62,10 @@ class SummarizeDayThrottle(UserThrottle):
 
 class AIThrottle(UserThrottle):
     scope = 'ai'
+
+
+class SearchThrottle(UserThrottle):
+    scope = 'search'
 
 
 class AuthIPThrottle(_StopOnFailure, AnonRateThrottle):

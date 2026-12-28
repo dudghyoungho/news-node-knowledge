@@ -1,0 +1,13 @@
+<div id="view-search" class="view-section search-view" style="display: none;">
+    <div class="search-inner">
+        <h2 class="search-heading">{% if region == 'AU' %}Library Search{% else %}서재 검색{% endif %}</h2>
+        <form id="search-form" class="search-form" role="search">
+            <input type="search" id="search-input" class="search-input" maxlength="100" autocomplete="off"
+                   aria-label="{% if region == 'AU' %}Search terms{% else %}검색어{% endif %}"
+                   placeholder="{% if region == 'AU' %}Search articles you saved or read{% else %}저장하거나 읽은 기사에서 찾기{% endif %}">
+            <button type="submit" class="search-submit">{% if region == 'AU' %}Search{% else %}검색{% endif %}</button>
+        </form>
+        <p id="search-status" class="search-status" role="status"></p>
+        <div id="search-results"></div>
+    </div>
+</div>

@@ -14,9 +14,10 @@ from collections import Counter, defaultdict
 
 import numpy as np
 from django.db import connection
-from django.db.models import Max, Q
+from django.db.models import Max
 from django.utils import timezone
 
+from .access import my_articles
 from .ai_service import EMBEDDING_MODEL, GRAPH_LINK_MAX_DISTANCE
 from .models import Article, UserActionLog
 
@@ -90,6 +91,16 @@ def canonical_entity(name):
     """개체 이름 → 비교용 대표 이름. 별칭 표에 없으면 공백 정리한 원래 이름."""
     name = re.sub(r"\s+", " ", str(name)).strip()
     return _ALIASES.get(_key(name), name)
+
+
+# 별칭 표에서 가장 긴 이름의 낱말 수 (검색어를 묶을 때 씀)
+MAX_ALIAS_WORDS = max(len(n.split()) for c, others in _ALIAS_GROUPS.items() for n in [c, *others])
+
+
+def entity_aliases(name):
+    """같은 대상의 모든 이름(대표 이름 먼저). 별칭 표에 없으면 빈 목록. 서재 검색이 쓴다."""
+    canonical = _ALIASES.get(_key(name))
+    return [canonical, *_ALIAS_GROUPS[canonical]] if canonical else []
 
 
 def _mentions(text, name):
@@ -233,10 +244,7 @@ def build_knowledge_graph(user, days=None, background=True):
     )
 
     # 2. 내 기사: 내가 저장한 기사 + 읽은 공용 기사 (남의 개인 기사는 로그가 있어도 제외)
-    mine_qs = Article.objects.filter(
-        Q(user=user, status=Article.Status.SAVED)
-        | Q(id__in=list(logged), source=Article.Source.RSS_CRAWLED)
-    ).only("id", "user_id", "title", "url", "summary", "thumbnail_url", "category", "entities", "content",
+    mine_qs = my_articles(user, seen_ids=list(logged)).only("id", "user_id", "title", "url", "summary", "thumbnail_url", "category", "entities", "content",
            "article_type", "region", "created_at", "published_at", "embedding", "embedding_model", "source")
     mine = []
     for article in mine_qs:

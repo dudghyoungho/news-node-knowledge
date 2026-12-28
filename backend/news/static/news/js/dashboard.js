@@ -73,4 +73,9 @@ document.addEventListener("DOMContentLoaded", function() {
     } else {
         console.error("❌ DashboardUI module is missing.");
     }
+
+    // 2-3. 서재 검색 탭
+    if (window.DashboardSearch) {
+        DashboardSearch.init(currentRegion);
+    }
 });
