@@ -1,3 +1,4 @@
+import logging
 import threading
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -14,6 +15,8 @@ from ..models import UserActionLog
 from ..access import visible_articles
 from ..recommendation import classify_dwell, update_user_vector
 from ..ai_service import embedding_input, get_embedding
+
+logger = logging.getLogger(__name__)
 
 User = get_user_model()
 
@@ -119,7 +122,7 @@ class LogCreateView(APIView):
             return Response({"status": "success"}, status=status.HTTP_201_CREATED)
 
         except Exception as e:
-            print(f"🔥 [Log Error] {e}")
+            logger.exception("읽기 로그 저장 실패")
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
@@ -139,5 +142,5 @@ def process_external_article_vector(user_id, title, description, weight):
             update_user_vector(user, vector, weight=weight)
             print(f"📈 [Rec] External Article Reflected! (User: {user.username}, Weight: {weight})")
             
-    except Exception as e:
-        print(f"🔥 [External Rec Error] {e}")
+    except Exception:
+        logger.exception("외부 기사 취향 반영 실패")

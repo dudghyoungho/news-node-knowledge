@@ -2082,3 +2082,148 @@ class SameStoryTests(TestCase):
         Article.objects.filter(id__in=[a.id for a in self.fresh]).delete()
         copy = self.article(self.owner, "only", vec(1))
         self.assertEqual(self.shown(times=3), {copy.id})
+
+
+# ---------------------------------------------------------------------------
+# [기-8] 장애 알림: 점검용 주소, 실패가 오류로 기록되는지, 점검 스크립트
+# ---------------------------------------------------------------------------
+import os  # noqa: E402
+import subprocess  # noqa: E402
+
+from django.db import OperationalError  # noqa: E402
+
+from news.views import health_views  # noqa: E402
+
+
+class HealthEndpointTests(TestCase):
+    URL = "/api/news/health/"
+
+    def test_ok_without_login(self):
+        r = self.client.get(self.URL)
+        self.assertEqual((r.status_code, r.json()), (200, {"status": "ok"}))
+        self.assertIn("no-store", r["Cache-Control"])
+
+    def test_database_down_is_503_and_hides_the_reason(self):
+        with mock.patch.object(health_views, "connection") as conn, self.assertLogs("news", "ERROR"):
+            conn.cursor.side_effect = OperationalError("could not connect to server db:5432 user=secret")
+            r = self.client.get(self.URL)
+        self.assertEqual((r.status_code, r.json()), (503, {"status": "error"}))
+
+    def test_only_reading_is_allowed(self):
+        self.assertEqual(self.client.post(self.URL).status_code, 405)
+
+
+class OpenAIFailureIsLoggedTests(TestCase):
+    """GPT 호출 실패는 화면 동작은 그대로 두고 ERROR로 남아야 알림이 셀 수 있다."""
+
+    def setUp(self):
+        patcher = mock.patch.object(ai_service, "_chat", side_effect=RuntimeError("down"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_classify(self):
+        with self.assertLogs("news.ai_service", "ERROR"):
+            self.assertEqual(ai_service.classify_news("본문", region="KR"), {"category": "일반", "type": "FACT"})
+
+    def test_summary(self):
+        with self.assertLogs("news.ai_service", "ERROR"):
+            self.assertIn("오류", "".join(ai_service.summarize_stream("본문", region="KR")))
+
+    def test_completion(self):
+        with self.assertLogs("news.ai_service", "ERROR"):
+            self.assertEqual(ai_service.get_completion("질문"), ai_service.COMPLETION_FAILURE_TEXT)
+
+
+class MonitorScriptTests(SimpleTestCase):
+    """scripts/monitor.sh를 가짜 curl·docker·openssl·df로 돌린다 (밖으로 아무것도 보내지 않음)."""
+    SCRIPT = _settings.BASE_DIR.parent / "scripts" / "monitor.sh"
+    STUBS = {
+        "curl": '''for url; do :; done
+body=""; prev=""; for a; do [ "$prev" = --data-raw ] && body="$a"; prev="$a"; done
+case "$url" in
+  https://hc-ping.com/*) printf '%s\\n%s\\n' "$url" "$body" >> "$OUT/pings"; printf '%s' "${PING_REPLY:-OK}" ;;
+  */api/news/health/) printf '%s' "${SITE_CODE:-200}"; exit "${SITE_RC:-0}" ;;
+  *rdap*) printf '{"events":[{"eventAction":"expiration","eventDate":"%s"}]}' "$DOMAIN_EXPIRES" ;;
+  *) exit 99 ;;
+esac''',
+        "docker": '''case "$*" in
+  *healthcheck*) printf '%s\\n' "$HEALTH_OUT"; exit "${HEALTH_RC:-0}" ;;
+  *logs*) printf '%s\\n' "$LOGS"; exit "${LOGS_RC:-0}" ;;
+  *) exit "${BACKUP_RC:-0}" ;;
+esac''',
+        "openssl": 'cat > /dev/null; [ "$1" = x509 ] && exit "${CERT_RC:-0}"; exit 0',
+        "df": 'printf "Filesystem Blocks Used Available Capacity Mounted\\n/dev/root 1 1 1 %s%% /\\n" "${DISK:-20}"',
+    }
+
+    def run_check(self, name, key="test-key", days=200, **env):
+        with tempfile.TemporaryDirectory() as tmp:
+            for cmd, body in self.STUBS.items():
+                path = os.path.join(tmp, cmd)
+                with open(path, "w") as f:
+                    f.write("#!/bin/bash\n" + body + "\n")
+                os.chmod(path, 0o755)
+            expires = (dj_tz.now() + dj_tz.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            done = subprocess.run(
+                ["bash", str(self.SCRIPT), name], capture_output=True, text=True, timeout=30,
+                env={"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": tmp, "OUT": tmp, "PING_KEY": key,
+                     "BACKUP_DIR": f"{tmp}/backups", "RETRY_DELAY": "0", "LOGS": "", "HEALTH_OUT": "", "DOMAIN_EXPIRES": expires, **env})
+            pings = os.path.join(tmp, "pings")
+            ping = open(pings, encoding="utf-8").read() if os.path.exists(pings) else ""
+        return done, ping
+
+    def assertPing(self, ping, slug):
+        self.assertEqual(ping.splitlines()[0], f"https://hc-ping.com/test-key/{slug}")
+
+    def test_site_ok_and_down(self):
+        done, ping = self.run_check("site")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertPing(ping, "news-site")
+        for env, words in [({"SITE_RC": "22", "SITE_CODE": "503"}, "503"), ({"SITE_RC": "6"}, "도메인"), ({"SITE_RC": "60"}, "인증서"),
+                           ({"SITE_CODE": "000"}, "000")]:       # curl이 0으로 끝나도 200이 아니면 실패
+            done, ping = self.run_check("site", **env)
+            self.assertPing(ping, "news-site/fail")
+            self.assertIn(words, ping)
+            self.assertEqual(done.returncode, 1)
+
+    def test_errors_are_counted_but_their_text_is_not_sent(self):
+        done, ping = self.run_check("errors", LOGS="[2026-12-28 10:00:00,1] INFO news: 오류 없음 ERROR 아님")
+        self.assertPing(ping, "news-errors")
+        logs = ("[2026-12-28 10:00:00,1] ERROR news.ai_service: private-title\nTraceback\n"
+                "[2026-12-28 10:00:01 +0000] [7] [CRITICAL] WORKER TIMEOUT")
+        done, ping = self.run_check("errors", LOGS=logs)
+        self.assertPing(ping, "news-errors/fail")
+        self.assertIn("2", ping.split("\n", 1)[1])
+        self.assertNotIn("private-title", ping)
+
+    def test_unreadable_logs_are_a_failure(self):
+        self.assertPing(self.run_check("errors", LOGS_RC="1")[1], "news-errors/fail")
+
+    def test_daily(self):
+        done, ping = self.run_check("daily", HEALTH_OUT="[OK  ] DB: fine")
+        self.assertPing(ping, "news-daily")
+        self.assertEqual(done.returncode, 0, done.stdout)
+        cases = [({"HEALTH_RC": "1", "HEALTH_OUT": "[OK  ] DB: a\n[FAIL] OpenAI: secret detail"}, "OpenAI"),
+                 ({"DISK": "91"}, "91"), ({"CERT_RC": "1"}, "인증서"), ({"days": 20}, "도메인"),
+                 ({"DOMAIN_EXPIRES": "garbage"}, "도메인")]
+        for env, words in cases:
+            _, ping = self.run_check("daily", **env)
+            self.assertPing(ping, "news-daily/fail")
+            self.assertIn(words, "\n".join(line for line in ping.splitlines() if "[FAIL]" in line))
+            self.assertNotIn("secret detail", ping)
+
+    def test_backup_failure_is_reported(self):
+        self.assertPing(self.run_check("backup", BACKUP_RC="1")[1], "news-backup/fail")
+
+    def test_without_a_key_nothing_is_sent(self):
+        done, ping = self.run_check("site", key="")
+        self.assertEqual((ping, done.returncode), ("", 0))
+        self.assertIn("PING_KEY", done.stdout)
+
+    def test_unknown_slug_reply_is_noticed(self):
+        done, _ = self.run_check("site", PING_REPLY="OK (not found)")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("not found", done.stderr)
+
+    def test_unknown_check_name(self):
+        done, ping = self.run_check("typo")
+        self.assertEqual((done.returncode, ping), (64, ""))

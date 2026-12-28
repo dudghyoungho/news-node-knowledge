@@ -119,7 +119,7 @@ def summarize(request):
                     print(f"✅ [{region}] DB 요약 저장 완료 (길이: {len(final_summary)})")
                 
             except Exception as e:
-                print(f"🔥 스트리밍 중 에러: {e}")
+                logger.exception("스트리밍 중 에러")
                 # 에러 메시지도 클라이언트에 전송
                 yield f"Error: {str(e)}"
 
@@ -186,11 +186,11 @@ def run_embedding_task(article_id):
                 update_user_vector(user, article.embedding, weight=WEIGHT_SAVE)
                 print(f"📈 [Recommendation] 유저 취향 업데이트 완료 (Weight: 0.2)")
 
-        except Exception as e:
-            print(f"🔥 [Log/Rec] 에러 발생: {e}")
+        except Exception:
+            logger.exception("[Log/Rec] 저장 로그·취향 반영 실패")
 
-    except Exception as e:
-        print(f"🔥 백그라운드 작업 치명적 에러: {e}")
+    except Exception:
+        logger.exception("저장 후 백그라운드 작업 실패")
 
 
 # =========================================================
@@ -232,5 +232,5 @@ def save_article(request):
         return Response({'message': '성공적으로 저장되었습니다.', 'status': 'SAVED'}, status=status.HTTP_200_OK)
 
     except Exception as e:
-        print(f"❌ 저장 에러: {str(e)}")
+        logger.exception("저장 에러")
         return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

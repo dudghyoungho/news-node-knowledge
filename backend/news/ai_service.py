@@ -171,8 +171,8 @@ def classify_news(text, region='KR'):
 
         return {"category": category, "type": article_type}
 
-    except Exception as e:
-        print(f"카테고리/타입 분류 실패: {e}")
+    except Exception:
+        logger.exception("카테고리/타입 분류 실패")
         # 실패 시 기본값 반환
         return {
             "category": "General" if region == 'AU' else "일반",
@@ -223,6 +223,7 @@ def summarize_stream(text, region='KR'):
                 yield chunk.choices[0].delta.content
 
     except Exception as e:
+        logger.exception("요약 실패")
         error_msg = f"Error generating summary: {str(e)}" if region == 'AU' else f"AI 요약 중 오류가 발생했습니다: {str(e)}"
         yield error_msg
 
@@ -247,8 +248,8 @@ def get_completion(prompt, system_role=None, temperature=0.7):
         
         return completion.choices[0].message.content.strip()
 
-    except Exception as e:
-        print(f"GPT 응답 생성 실패: {e}")
+    except Exception:
+        logger.exception("GPT 응답 생성 실패")
         return COMPLETION_FAILURE_TEXT
 
 

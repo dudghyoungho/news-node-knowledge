@@ -12,6 +12,7 @@ from .views import (
     log_views,
     account_views,
     search_views,
+    health_views,
 )
 
 urlpatterns = [
@@ -48,5 +49,8 @@ urlpatterns = [
 
     # 6. 로그 관련 (log_views)
     path('logs/', log_views.LogCreateView.as_view(), name='log-create'),
+
+    # 7. 점검용 주소: DB까지 확인 ([기-8])
+    path('health/', health_views.health, name='health'),
 
 ]
