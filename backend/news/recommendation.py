@@ -1,5 +1,12 @@
+from datetime import timedelta
+
 import numpy as np
-from .models import UserActionLog, UserProfile
+from django.db.models import Q
+
+from .ai_service import SAME_STORY_MAX_DISTANCE, SAME_TEXT_MAX_DISTANCE
+from .models import Article, UserActionLog, UserProfile
+
+SAME_STORY_DAYS = 7       # 이보다 떨어진 비슷한 기사는 새 소식으로 본다 (예: 몇 달 뒤의 금리 인상)
 
 # 읽기 기록 → 취향 벡터에 반영하는 비율. 로그 API(views/log_views.py)와 다시 만들기가 같은 값을 쓴다.
 SUMMARY_DWELL = 999       # 확장에서 "요약" 버튼을 누르면 체류 시간을 이 값으로 보낸다
@@ -25,6 +32,49 @@ def log_weight(log):
     if log.action == UserActionLog.ActionType.READ:
         return classify_dwell(log.dwell_time or 0)[1]
     return 0.0
+
+
+def seen_stories(user):
+    """이미 본 것: (내 기사 + 정독·저장한 기사 목록, 정독·저장한 주소 집합)."""
+    logs = UserActionLog.objects.filter(user=user, action__in=UserActionLog.SEEN_ACTIONS)
+    articles = Article.objects.filter(Q(user=user) | Q(id__in=UserActionLog.seen_article_ids(user))).only(
+        "id", "url", "embedding", "embedding_model", "published_at", "created_at")
+    return list(articles), set(logs.values_list("article_url", flat=True))
+
+
+def drop_repeated_stories(candidates, seen=(), seen_urls=()):
+    """
+    후보에서 이미 본 사건과, 앞에 나온 후보와 같은 사건을 뺀다. 순서는 그대로 둔다 ([기-2]).
+    같은 사건: 주소가 같거나, 거의 같은 글이거나, 가까운 글이면서 날짜 차이가 SAME_STORY_DAYS 이내.
+    벡터가 없거나 임베딩 모델이 다르면 주소로만 비교한다.
+    """
+    articles = [*seen, *candidates]
+    if not candidates:
+        return []
+    size = next((len(a.embedding) for a in articles if a.embedding is not None), 1)
+    vectors = np.zeros((len(articles), size), dtype=np.float32)      # 벡터가 없으면 0 → 거리 1
+    for i, a in enumerate(articles):
+        if a.embedding is not None:
+            v = np.asarray(a.embedding, dtype=np.float32)
+            vectors[i] = v / (np.linalg.norm(v) or 1)
+    models = np.array([a.embedding_model or "" for a in articles])
+    dates = [a.published_at or a.created_at for a in articles]
+
+    urls = {a.url for a in seen} | set(seen_urls)
+    compare_with, kept = list(range(len(seen))), []
+    for i in range(len(seen), len(articles)):
+        article = articles[i]
+        if article.url in urls:
+            continue
+        distances = 1 - vectors[compare_with] @ vectors[i]
+        close = np.where((distances < SAME_STORY_MAX_DISTANCE) & (models[compare_with] == models[i]))[0]
+        if any(distances[c] < SAME_TEXT_MAX_DISTANCE
+               or abs(dates[compare_with[c]] - dates[i]) <= timedelta(days=SAME_STORY_DAYS) for c in close):
+            continue
+        urls.add(article.url)
+        compare_with.append(i)
+        kept.append(article)
+    return kept
 
 
 def moving_average(current, article_vector, weight):

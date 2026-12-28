@@ -1994,3 +1994,91 @@ class NoHtmlFromStringsTests(SimpleTestCase):
         js = Path(__file__).resolve().parent / "static/news/js"
         users = {p.name for p in js.rglob("*.js") if "window.open(" in p.read_text(encoding="utf-8")}
         self.assertEqual(users, {"dom.js"})
+
+
+# ---------------------------------------------------------------------------
+# [기-2] 같은 사건을 다시 추천하지 않기
+# ---------------------------------------------------------------------------
+def vec_at(base, distance, seed):
+    """base에서 코사인 거리가 정확히 distance인 단위 벡터."""
+    base, other = np.array(base), np.array(vec(seed))
+    other = other - (other @ base) * base
+    cos = 1 - distance
+    return (cos * base + np.sqrt(1 - cos ** 2) * other / np.linalg.norm(other)).tolist()
+
+
+class SameStoryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.owner = User.objects.create_superuser("story_rss_owner", password=None)
+        cls.me = User.objects.create_user("story_me")
+        cls.newcomer = User.objects.create_user("story_new")            # 취향 벡터 없음
+        UserProfile.objects.create(user=cls.me, embedding_user=vec(1))
+        cls.now = dj_tz.now()
+        cls.mine = cls.article(cls.me, "mine", vec(1), source=Article.Source.USER_SAVED)
+        cls.fresh = [cls.article(cls.owner, f"fresh{i}", vec(100 + i), category=c)
+                     for i, c in enumerate(["경제", "경제", "사회", "사회", "스포츠"])]
+
+    @classmethod
+    def article(cls, user, name, embedding, days_ago=0, **kw):
+        kw.setdefault("url", f"https://news.example.com/story-{name}")
+        kw.setdefault("source", Article.Source.RSS_CRAWLED)
+        kw.setdefault("category", "IT/테크")
+        return Article.objects.create(user=user, title=name, embedding=embedding, status=Article.Status.SAVED, region="KR",
+                                      embedding_model=ai_service.EMBEDDING_MODEL, article_type="INSIGHT",
+                                      created_at=cls.now - dj_tz.timedelta(days=days_ago), **kw)
+
+    def recommended(self, user=None, times=25):
+        """여러 번 추천받아 나온 묶음들 (무작위가 섞여 있다)."""
+        return [[a["id"] for a in recommend_mixed_portfolio(user or self.me, region="KR")] for _ in range(times)]
+
+    def shown(self, **kw):
+        return {i for ids in self.recommended(**kw) for i in ids}
+
+    def test_copy_with_the_same_url_is_not_recommended(self):
+        copy = self.article(self.owner, "copy", vec(1), days_ago=40, url=self.mine.url)
+        self.assertNotIn(copy.id, self.shown())
+
+    def test_same_url_is_enough_even_without_a_close_vector(self):
+        UserActionLog.objects.create(user=self.me, article=None, article_url=self.fresh[0].url,   # 수집되기 전에 읽은 기사
+                                     action=UserActionLog.ActionType.READ, region="KR", dwell_time=40)
+        self.assertNotIn(self.fresh[0].id, self.shown())
+
+    def test_another_papers_story_i_already_read_is_not_recommended(self):
+        same = self.article(self.owner, "same", vec_at(vec(1), 0.15, 50), days_ago=2)
+        self.assertNotIn(same.id, self.shown())
+
+    def test_similar_but_much_later_news_is_still_recommended(self):
+        later = self.article(self.owner, "later", vec_at(vec(1), 0.15, 50), days_ago=30)
+        self.assertIn(later.id, self.shown())
+
+    def test_nearly_identical_text_is_dropped_whatever_the_date(self):
+        reprint = self.article(self.owner, "reprint", vec_at(vec(1), 0.05, 50), days_ago=30)
+        self.assertNotIn(reprint.id, self.shown())
+
+    def test_same_topic_is_not_treated_as_the_same_story(self):
+        topic = self.article(self.owner, "topic", vec_at(vec(1), 0.28, 50))
+        self.assertIn(topic.id, self.shown())
+
+    def test_three_cards_never_repeat_one_story(self):
+        base = vec_at(vec(1), 0.4, 60)
+        group = {self.article(self.owner, f"paper{i}", vec_at(base, 0.05, 70 + i)).id for i in range(6)}
+        sets = self.recommended()
+        self.assertTrue(all(len(group & set(ids)) <= 1 for ids in sets), sets)
+        self.assertTrue(any(group & set(ids) for ids in sets))          # 하나는 남는다
+
+    def test_vectors_from_different_models_are_not_compared(self):
+        other = self.article(self.owner, "other-model", vec(1))
+        Article.objects.filter(id=other.id).update(embedding_model="old-model")
+        self.assertIn(other.id, self.shown())
+
+    def test_new_user_gets_recent_articles_without_repeats(self):
+        group = {self.article(self.owner, f"new{i}", vec_at(vec(200), 0.05, 80 + i)).id for i in range(6)}
+        for ids in self.recommended(user=self.newcomer):
+            self.assertLessEqual(len(group & set(ids)), 1)
+
+    def test_shows_something_when_everything_is_a_repeat(self):
+        Article.objects.filter(id__in=[a.id for a in self.fresh]).delete()
+        copy = self.article(self.owner, "only", vec(1))
+        self.assertEqual(self.shown(times=3), {copy.id})

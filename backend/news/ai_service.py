@@ -44,6 +44,10 @@ EMBEDDING_BATCH_SIZE = 100
 GRAPH_LINK_MAX_DISTANCE = 0.40        # 그래프에 "의미 연결" 선을 긋는 거리. 선은 틀리면 눈에 띄므로 엄격하게
 BRIDGE_CANDIDATE_MAX_DISTANCE = 0.50  # Bridge 후보. 개체명이 겹쳐야 쓰므로 넓게
 BRIDGE_STRICT_MAX_DISTANCE = 0.45     # 개체명 확인 없이 벡터만으로 고를 때
+# 추천에서 같은 사건을 거르는 거리 (2026-12-28, 운영 기사 쌍의 제목을 거리별로 읽어 정함).
+# 0.20까지는 대체로 같은 사건, 0.25를 넘으면 날씨·증시처럼 주제만 같은 기사가 많이 섞인다.
+SAME_STORY_MAX_DISTANCE = 0.20        # 날짜도 가까울 때(recommendation.SAME_STORY_DAYS)만 같은 사건
+SAME_TEXT_MAX_DISTANCE = 0.10         # 거의 같은 글. 날짜를 보지 않는다
 
 
 def embedding_input(title, body):

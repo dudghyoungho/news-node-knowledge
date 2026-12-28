@@ -12,6 +12,7 @@ from django.core.cache import cache
 from .models import Article, UserActionLog
 from .access import visible_articles
 from .ai_service import COMPLETION_FAILURE_TEXT, get_completion, get_completion_cached
+from .recommendation import drop_repeated_stories, seen_stories
 from pgvector.django import CosineDistance
 
 
@@ -416,6 +417,16 @@ def recommend_mixed_portfolio(user, region=None, limit=3):
         # 제외가 적용된 candidates_qs에서 뽑는다. base_qs에서 뽑으면 본 기사·내 기사가
         # Discovery 칸으로 다시 들어온다. (남은 후보가 없을 때는 candidates_qs가 곧 base_qs)
         recent_pool = list(candidates_qs.order_by('-created_at')[:100])
+
+        # 이미 본 사건과 서로 같은 사건을 뺀다. 취향에 가까운 기사(group_a)를 먼저 남긴다.
+        # 다 빠지면 거르지 않은 후보를 그대로 쓴다 (빈 화면 방지)
+        ids_a = {a.id for a in group_a}
+        kept = {a.id for a in drop_repeated_stories(
+            group_a + [b for b in recent_pool if b.id not in ids_a], *seen_stories(user))}
+        if kept:
+            group_a = [a for a in group_a if a.id in kept]
+            recent_pool = [b for b in recent_pool if b.id in kept]
+
         group_b = random.sample(recent_pool, min(len(recent_pool), 50))
 
         # ---------------------------------------------------------
@@ -533,6 +544,7 @@ def recommend_random_recent(user, region, limit=3):
         candidates = list(qs.order_by('-created_at')[:20])
 
     if not candidates: return []
+    candidates = drop_repeated_stories(candidates, *seen_stories(user)) or candidates
         
     picks = random.sample(candidates, min(len(candidates), limit))
     for p in picks:
