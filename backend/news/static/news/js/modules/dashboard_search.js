@@ -1,5 +1,5 @@
 // dashboard_search.js - 서재 검색 탭 ([기-5])
-// 기사 제목·요약은 바깥에서 온 글이다. HTML 문자열로 만들지 않고 textContent로만 넣는다.
+// 기사 제목·요약은 바깥에서 온 글이다. HTML 문자열로 만들지 않고 dom.js로 글자만 넣는다.
 window.DashboardSearch = {
     TEXT: {
         KR: {
@@ -73,45 +73,38 @@ window.DashboardSearch = {
         this.results.replaceChildren(...groups);
     },
 
-    el: function(tag, className, text) {
-        const node = document.createElement(tag);
-        if (className) node.className = className;
-        if (text !== undefined) node.textContent = text;
-        return node;
-    },
-
     group: function(title, part, emptyText, className) {
-        const section = this.el('section', `search-group ${className}`);
-        const heading = this.el('h3', '', title);
+        const section = Dom.el('section', `search-group ${className}`);
+        const heading = Dom.el('h3', '', title);
         const shown = part.items.length;
-        heading.append(this.el('span', '', part.total > shown ? this.text.firstOf(shown, part.total) : this.text.count(part.total)));
+        heading.append(Dom.el('span', '', part.total > shown ? this.text.firstOf(shown, part.total) : this.text.count(part.total)));
         section.append(heading);
-        if (!shown) section.append(this.el('p', 'search-empty', emptyText));
+        if (!shown) section.append(Dom.el('p', 'search-empty', emptyText));
         part.items.forEach(item => section.append(this.item(item)));
         return section;
     },
 
     // [{text, hit}] 조각 → 맞은 부분만 <mark>
     addParts: function(node, parts) {
-        parts.forEach(p => node.append(p.hit ? this.el('mark', '', p.text) : document.createTextNode(p.text)));
+        parts.forEach(p => node.append(p.hit ? Dom.el('mark', '', p.text) : document.createTextNode(p.text)));
         return node;
     },
 
     item: function(item) {
-        const card = this.el('article', 'search-item');
-        const isWeb = /^https?:\/\//i.test(item.url);        // javascript: 같은 주소는 링크로 만들지 않는다
-        const title = this.addParts(this.el(isWeb ? 'a' : 'span', 'search-title'), item.title);
-        if (isWeb) {
-            title.href = item.url;
+        const card = Dom.el('article', 'search-item');
+        const url = Dom.webUrl(item.url);                    // javascript: 같은 주소는 링크로 만들지 않는다
+        const title = this.addParts(Dom.el(url ? 'a' : 'span', 'search-title'), item.title);
+        if (url) {
+            title.href = url;
             title.target = '_blank';
             title.rel = 'noopener noreferrer';
         }
         const meta = [item.date, this.text.region[item.region], item.category, this.text.matched[item.matched]];
-        card.append(title, this.el('div', 'search-meta', meta.filter(Boolean).join(' · ')));
-        if (item.snippet.length) card.append(this.addParts(this.el('p', 'search-snippet'), item.snippet));
+        card.append(title, Dom.el('div', 'search-meta', meta.filter(Boolean).join(' · ')));
+        if (item.snippet.length) card.append(this.addParts(Dom.el('p', 'search-snippet'), item.snippet));
         if (item.summary) {
-            const details = this.el('details');
-            details.append(this.el('summary', '', this.text.summary), this.el('p', '', item.summary));
+            const details = Dom.el('details');
+            details.append(Dom.el('summary', '', this.text.summary), Dom.el('p', '', item.summary));
             card.append(details);
         }
         return card;

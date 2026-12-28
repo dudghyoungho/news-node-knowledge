@@ -122,7 +122,7 @@ window.DashboardUI = {
         // (2) '원문 보기' 버튼 동작 설정
         const btnOriginal = document.getElementById('btn-open-original');
         if (btnOriginal) {
-            btnOriginal.onclick = () => window.open(originalUrl, '_blank');
+            btnOriginal.onclick = () => Dom.openArticle(originalUrl);
         }
 
         // (3) 데이터 로딩 트리거 (DashboardData 모듈 호출)

@@ -1966,3 +1966,31 @@ class SearchPageTests(TestCase):
             html = browser.get(f"/api/news/dashboard/?region={region}").content.decode()
             self.assertIn('id="view-search"', html)
             self.assertIn(label, html)
+
+
+# ---------------------------------------------------------------------------
+# 기사 글이 화면에서 코드로 실행되지 않게 (저장형 XSS)
+# ---------------------------------------------------------------------------
+import re  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+
+class NoHtmlFromStringsTests(SimpleTestCase):
+    """
+    기사 제목·요약·주소는 바깥에서 온 글이다. 문자열로 HTML을 만들면 악성 기사 하나로 코드가 실행된다.
+    우리 JS는 modules/dom.js로 요소를 만들고 글은 textContent로만 넣는다.
+    """
+    FORBIDDEN = re.compile(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|onclick=[\"']")
+
+    def test_our_scripts_never_build_html_from_strings(self):
+        news = Path(__file__).resolve().parent
+        files = [p for root in (news / "static/news/js", news.parents[1] / "extension_src") for p in root.rglob("*.js")]
+        self.assertGreater(len(files), 5)
+        found = [f"{p.name}:{n}" for p in files for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                 if self.FORBIDDEN.search(line) and not line.strip().startswith("//")]
+        self.assertEqual(found, [])
+
+    def test_window_open_goes_through_the_url_check(self):
+        js = Path(__file__).resolve().parent / "static/news/js"
+        users = {p.name for p in js.rglob("*.js") if "window.open(" in p.read_text(encoding="utf-8")}
+        self.assertEqual(users, {"dom.js"})
