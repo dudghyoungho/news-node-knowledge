@@ -1,5 +1,5 @@
 <div align="center" id="readme-top">
-  <img src="https://img.shields.io/badge/extension-v1.4.5-blue.svg?style=for-the-badge" alt="extension version" />
+  <img src="https://img.shields.io/badge/extension-v1.4.7-blue.svg?style=for-the-badge" alt="extension version" />
   <img src="https://img.shields.io/badge/django-5.2_LTS-092E20?style=for-the-badge&logo=django&logoColor=white" alt="django" />
   <img src="https://img.shields.io/badge/python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="python" />
   <img src="https://img.shields.io/badge/PostgreSQL-15_+_pgvector-316192?style=for-the-badge&logo=postgresql&logoColor=white" alt="postgres" />
