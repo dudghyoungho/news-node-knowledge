@@ -1,4 +1,4 @@
-// 읽기 기록 수집은 동의한 뒤에만 한다. 실행: node --test extension_tests/
+// 읽기 기록 수집은 동의한 뒤에만 한다. 실행: node --test extension_tests/*.test.js
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

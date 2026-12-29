@@ -211,7 +211,7 @@ What keeps the service safe and maintainable, beyond the features:
 │       ├── templates/ static/
 │       └── tests.py
 ├── extension_src/              # Chrome extension source (+ *.template.* config files)
-├── extension_tests/            # consent tests (node --test extension_tests/)
+├── extension_tests/            # consent tests (node --test extension_tests/*.test.js)
 ├── build_extension.py          # builds extension_build/{dev,prod,store}
 ├── scripts/                    # backup, restore, daily jobs, server setup and migration
 ├── docker-compose.dev.yml
