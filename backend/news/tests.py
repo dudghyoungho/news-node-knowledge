@@ -1968,6 +1968,32 @@ class SearchPageTests(TestCase):
             self.assertIn(label, html)
 
 
+@override_settings(STORAGES=PLAIN_STATIC)
+class PrivacyPolicyTests(TestCase):
+    """개인정보처리방침이 실제로 수집하는 것과 맞는지. 한국어·영어 모두 확인한다."""
+
+    def setUp(self):
+        html = APIClient().get("/api/news/privacy/").content.decode()
+        self.en, self.kr = html.split('<div id="kr">')
+
+    def test_policy_does_not_deny_the_reading_log(self):
+        self.assertNotIn("do not track", self.en)
+        self.assertNotIn("브라우징 기록(History)은 수집하지 않습니다", self.kr)
+
+    def test_policy_lists_what_the_reading_log_sends(self):
+        for word in ("Context Learning", "time you spend", "scroll depth", "clicks", "only after you agree"):
+            self.assertIn(word, self.en)
+        for word in ("문맥 학습", "머문 시간", "스크롤 깊이", "클릭 수", "동의한 뒤에만"):
+            self.assertIn(word, self.kr)
+
+    def test_policy_names_every_outside_service(self):
+        for text in (self.en, self.kr):
+            for name in ("AWS", "OpenAI", "NewsAPI", "Limited Use"):
+                self.assertIn(name, text)
+        self.assertIn("Naver", self.en)
+        self.assertIn("네이버", self.kr)
+
+
 # ---------------------------------------------------------------------------
 # 기사 글이 화면에서 코드로 실행되지 않게 (저장형 XSS)
 # ---------------------------------------------------------------------------

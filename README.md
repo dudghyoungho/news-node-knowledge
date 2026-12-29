@@ -60,7 +60,7 @@ It supports two news regions, **Korea (KR)** and **Australia (AU)**, with region
 ### 1. 1-Click AI Summary (Chrome Extension)
 * **3-line summary** of the current article, streamed as it is generated (`gpt-6-luna`).
 * **Save** the article with its category, article type (fact / insight / opinion / tutorial), named entities and thumbnail.
-* **Optional reading log**: dwell time is sent only when the user leaves reading-log collection turned on in the extension.
+* **Optional reading log**: reading activity (article address, title, dwell time, scroll, clicks) is sent only after the user agrees in the extension popup, and never in demo mode.
 
 ### 2. Personal Knowledge Archive
 * Saved summaries stay in your archive even if the original page changes or disappears.
@@ -211,6 +211,7 @@ What keeps the service safe and maintainable, beyond the features:
 │       ├── templates/ static/
 │       └── tests.py
 ├── extension_src/              # Chrome extension source (+ *.template.* config files)
+├── extension_tests/            # consent tests (node --test extension_tests/)
 ├── build_extension.py          # builds extension_build/{dev,prod,store}
 ├── scripts/                    # backup, restore, daily jobs, server setup and migration
 ├── docker-compose.dev.yml

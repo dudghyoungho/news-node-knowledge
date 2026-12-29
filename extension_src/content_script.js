@@ -51,12 +51,12 @@ if (window.hasRun) {
     // 캐싱 변수
     let cachedToken = null;
     let cachedRegion = 'KR';
-    let isTrackingEnabled = true; // [New] 기본값: 수집 허용 (저장된 값 없으면 true)
+    let isTrackingEnabled = false; // 기본값: 수집 안 함. 팝업에서 동의(trackingConsent)한 뒤에만 켜진다
 
     console.log(`[NewsNode] Tracker Ready: ${cleanUrl}`);
 
     // 스토리지에서 토큰, 지역, 그리고 [추가된] 추적 설정 불러오기
-    chrome.storage.local.get(['api_token', 'region', 'enableTracking'], function(result) {
+    chrome.storage.local.get(['api_token', 'region', 'trackingConsent', 'isDemo'], function(result) {
         if (result.api_token) {
             cachedToken = result.api_token;
             console.log("[NewsNode] Token loaded.");
@@ -66,22 +66,19 @@ if (window.hasRun) {
         
         if (result.region) cachedRegion = result.region;
 
-        // [New] 추적 설정 로드 (undefined면 true로 간주)
-        // 사용자가 명시적으로 껐을 때(false)만 false가 됨
-        if (result.enableTracking === false) {
-            isTrackingEnabled = false;
-            console.log("[NewsNode] Context learning is DISABLED by user.");
-        } else {
-            isTrackingEnabled = true;
-            console.log("[NewsNode] Context learning is ENABLED.");
-        }
+        // 동의한 적이 없으면 꺼진 것으로 본다. 예전 버전의 enableTracking 값은 동의로 치지 않는다.
+        // 데모 계정은 여러 사람이 함께 쓰므로 읽기 기록을 남기지 않는다.
+        isTrackingEnabled = result.trackingConsent === true && !result.isDemo;
+        console.log(`[NewsNode] Context learning: ${isTrackingEnabled ? 'ON' : 'OFF'}`);
     });
 
-    // 설정 변경 감지 (Popup에서 끄면 즉시 반영)
+    // 팝업에서 끄거나 로그아웃하면 즉시 멈춘다. 다시 켠 것은 다음에 여는 기사부터 적용한다.
     chrome.storage.onChanged.addListener((changes, namespace) => {
-        if (namespace === 'local' && changes.enableTracking) {
-            isTrackingEnabled = changes.enableTracking.newValue;
-            console.log(`[NewsNode] Tracking setting changed to: ${isTrackingEnabled}`);
+        if (namespace !== 'local') return;
+        const turnedOff = changes.trackingConsent && changes.trackingConsent.newValue !== true;
+        if (turnedOff || changes.api_token) {
+            isTrackingEnabled = false;
+            console.log("[NewsNode] Context learning stopped on this page.");
         }
     });
 
@@ -174,9 +171,9 @@ if (window.hasRun) {
     // 5. 로그 전송 (설정 체크 추가됨)
     // ============================================================
     function sendLog() {
-        // [New] 사용자가 추적을 껐으면 전송 중단
+        // 동의하지 않았거나 껐으면 보내지 않는다
         if (!isTrackingEnabled) {
-            console.log("[NewsNode] Log Skipped: User disabled tracking.");
+            console.log("[NewsNode] Log skipped: context learning is off.");
             return;
         }
 

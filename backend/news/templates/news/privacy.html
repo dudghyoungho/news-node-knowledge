@@ -126,7 +126,7 @@
 
         <div id="en">
             <h1>Privacy Policy</h1>
-            <p class="meta-info">Last Updated: February 10, 2026</p>
+            <p class="meta-info">Last Updated: December 29, 2026</p>
 
             <p><strong>News Node Article - AI News Archiver</strong> (hereinafter referred to as the "Service") values your privacy and is committed to protecting your personal data. This Privacy Policy explains what information we collect, how we use it, and how we safeguard it.</p>
 
@@ -134,30 +134,35 @@
             <p>We collect only the minimum amount of data necessary to provide our services.</p>
             <ul>
                 <li><strong>User Identity:</strong> When you log in via your Google Account, we collect your <strong>Email Address</strong> and <strong>Name</strong>. This is used solely to identify you and provide access to your personalized dashboard ("My Library").</li>
-                <li><strong>Page Content:</strong> We collect the URL and text content of the active tab <strong>only when you click the 'Summarize' button</strong>. We do not track or store your browsing history.</li>
-                <li><strong>Technical Data:</strong> Authentication tokens are stored locally in your browser (Chrome Storage) to maintain your login session.</li>
+                <li><strong>Articles You Summarize or Save:</strong> When you click the 'Generate Summary' button, we receive the address of the current tab, and our server fetches the article text from that address. We store the article, its summary, and the topics and names found in it in your account.</li>
+                <li><strong>Reading Activity (Context Learning, optional):</strong> When you view an article for 7 seconds or more on a news or blog site the extension supports, it sends the article's address, title, description, main image address and category, the time you spend on it, scroll depth, the number of clicks, and your selected region (KR/AU). From extension version 1.4.7, this is collected <strong>only after you agree</strong> in the extension. In earlier versions it is on from the start; you can turn it off with the "Context Learning" switch in the popup. We do not collect activity on other websites, and we do not collect reading activity in Demo Mode.</li>
+                <li><strong>Technical Data:</strong> Your login token, region and settings are stored in your browser (Chrome Storage). Our server also keeps access logs, which include IP addresses and requested addresses, to operate and secure the Service.</li>
             </ul>
 
             <h2>2. How We Use Your Information</h2>
             <p>The collected information is used for the following purposes:</p>
             <ul>
-                <li><strong>To Provide Summaries:</strong> The text content of the news article is sent to our AI model to generate a summary.</li>
-                <li><strong>To Archive Data:</strong> The summary and article link are securely stored in our database and mapped to your account.</li>
+                <li><strong>To Provide Summaries:</strong> The text of the news article is sent to an AI provider to classify and summarize it.</li>
+                <li><strong>To Personalize the Service:</strong> Your saved articles and reading activity are used to recommend articles, connect related articles, and build your library, search and knowledge graph.</li>
+                <li><strong>To Archive Data:</strong> The summary and article link are stored in our database and mapped to your account.</li>
                 <li><strong>To Authenticate Users:</strong> To ensure that only you can access your saved articles.</li>
             </ul>
 
             <h2>3. Third-Party Sharing</h2>
-            <p>We do not sell, trade, or rent your personal identification information to others. We may share data with trusted third-party service providers solely for the purpose of operating the Service:</p>
+            <p>We do not sell, trade, or rent your personal information, and we do not use it for advertising. We share data with the following providers solely to operate the Service:</p>
             <ul>
                 <li><strong>Hosting Provider (AWS):</strong> Used for database storage and backend server hosting.</li>
-                <li><strong>AI Service Provider:</strong> Text data may be processed by an AI API to generate summaries.</li>
+                <li><strong>AI Service Provider (OpenAI):</strong> Processes article text, titles and descriptions, including those from your reading activity, to classify and summarize articles, explain how they relate, and personalize recommendations. We do not send your name or email address.</li>
+                <li><strong>News Search Providers (Naver, NewsAPI):</strong> Receive search keywords generated from the titles of your recent articles, to find related news.</li>
+                <li><strong>Google:</strong> Used for sign-in.</li>
             </ul>
+            <p>Our use of information received from Google APIs and through the extension complies with the <a href="https://developer.chrome.com/docs/webstore/program-policies/policies">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
 
             <h2>4. Data Retention</h2>
-            <p>Your personal information is retained only for as long as necessary to provide the Service. If you delete your account or request the deletion of data, your information will be deleted immediately.</p>
+            <p>Your personal information is retained only for as long as necessary to provide the Service. If you delete your account or request the deletion of data, your information is deleted from the Service right away, and from our automatic server backups in about two weeks. Turning off Context Learning stops new collection; records already collected remain until you delete your account or ask us to delete them.</p>
 
             <h2>5. Your Rights</h2>
-            <p>You have the right to access, correct, or delete your personal information at any time. You can download your data ("내 데이터 내려받기") or delete your account and all of its data ("계정 삭제") yourself from the bottom of the dashboard sidebar. You can also contact us at the email address below.</p>
+            <p>You have the right to access, correct, or delete your personal information at any time. You can turn Context Learning on or off in the extension popup at any time. You can download your data ("내 데이터 내려받기") or delete your account and all of its data ("계정 삭제") yourself from the bottom of the dashboard sidebar. You can also contact us at the email address below.</p>
 
             <h2>6. Contact Us</h2>
             <div class="contact-box">
@@ -171,7 +176,7 @@
 
         <div id="kr">
             <h1>개인정보처리방침</h1>
-            <p class="meta-info">최종 수정일: 2026년 2월 10일</p>
+            <p class="meta-info">최종 수정일: 2026년 12월 29일</p>
 
             <p><strong>News Node Article - AI News Archiver</strong>(이하 "본 서비스")는 사용자의 개인정보를 중요하게 생각하며, 사용자의 개인정보를 보호하기 위해 최선을 다하고 있습니다. 본 개인정보처리방침은 본 서비스가 수집하는 정보, 사용 목적, 그리고 보호 방법에 대해 설명합니다.</p>
 
@@ -179,30 +184,35 @@
             <p>본 확장 프로그램은 서비스 제공을 위해 최소한의 정보만을 수집합니다.</p>
             <ul>
                 <li><strong>사용자 식별 정보 (User Identity):</strong> Google 계정을 통한 로그인 시, 사용자의 <strong>이메일 주소 및 이름</strong>을 수집합니다. 이는 사용자를 식별하고 개인화된 '내 서재(Dashboard)' 기능을 제공하기 위함입니다.</li>
-                <li><strong>웹페이지 콘텐츠 (Page Content):</strong> 사용자가 확장 프로그램의 '요약하기' 버튼을 <strong>클릭했을 때만</strong>, 현재 활성화된 탭의 URL과 본문 텍스트를 수집합니다. 사용자의 브라우징 기록(History)은 수집하지 않습니다.</li>
-                <li><strong>기술적 데이터:</strong> 로그인 유지를 위한 인증 토큰(Auth Token)이 브라우저의 로컬 스토리지(Chrome Storage)에 저장됩니다.</li>
+                <li><strong>요약하거나 저장한 기사:</strong> 'Generate Summary' 버튼을 누르면 현재 탭의 주소를 받아, 서버가 그 주소에서 기사 본문을 가져옵니다. 기사와 요약, 기사에서 찾은 주제와 이름을 사용자의 계정에 저장합니다.</li>
+                <li><strong>읽기 활동 (문맥 학습, Context Learning, 선택):</strong> 확장 프로그램이 지원하는 뉴스·블로그 사이트에서 기사를 7초 이상 보면 기사 주소, 제목, 설명, 대표 이미지 주소, 분류, 머문 시간, 스크롤 깊이, 클릭 수, 선택한 지역(KR/AU)을 수집합니다. 확장 1.4.7 버전부터는 확장 안에서 <strong>동의한 뒤에만</strong> 수집합니다. 그 이전 버전에서는 처음부터 켜져 있으며, 팝업의 'Context Learning' 스위치로 끌 수 있습니다. 그 밖의 웹사이트에서의 활동은 수집하지 않으며, 데모 모드에서는 읽기 활동을 수집하지 않습니다.</li>
+                <li><strong>기술적 데이터:</strong> 로그인 토큰과 지역, 설정이 브라우저(Chrome Storage)에 저장됩니다. 서버에는 서비스 운영과 보안을 위해 IP 주소와 요청한 주소가 담긴 접속 기록이 남습니다.</li>
             </ul>
 
             <h2>2. 개인정보의 처리 및 이용 목적</h2>
             <p>수집된 정보는 다음의 목적을 위해서만 사용됩니다.</p>
             <ul>
-                <li><strong>뉴스 요약 서비스 제공:</strong> 수집된 기사 본문을 AI 모델로 전송하여 요약문을 생성합니다.</li>
-                <li><strong>개인 아카이브 저장:</strong> 요약된 내용과 기사 링크를 사용자의 계정에 매핑하여 DB에 안전하게 저장합니다.</li>
+                <li><strong>뉴스 요약 서비스 제공:</strong> 기사 본문을 AI 업체로 전송하여 분류하고 요약문을 생성합니다.</li>
+                <li><strong>맞춤 기능 제공:</strong> 저장한 기사와 읽기 활동을 바탕으로 기사를 추천하고, 관련 기사를 연결하고, 내 서재와 검색, 지식 그래프를 만듭니다.</li>
+                <li><strong>개인 아카이브 저장:</strong> 요약된 내용과 기사 링크를 사용자의 계정에 매핑하여 DB에 저장합니다.</li>
                 <li><strong>서비스 이용 식별:</strong> 사용자가 본인의 저장 목록에 접근할 수 있도록 인증합니다.</li>
             </ul>
 
             <h2>3. 제3자 제공 및 공유</h2>
-            <p>본 서비스는 사용자의 개인정보를 제3자에게 판매하지 않습니다. 단, 서비스 기능을 수행하기 위해 제한된 범위 내에서 다음 업체와 데이터를 처리할 수 있습니다.</p>
+            <p>본 서비스는 사용자의 개인정보를 제3자에게 판매하거나 광고에 사용하지 않습니다. 단, 서비스 기능을 수행하기 위해 다음 업체에 필요한 데이터를 보냅니다.</p>
             <ul>
                 <li><strong>Hosting Provider (AWS):</strong> 데이터베이스 및 백엔드 서버 호스팅을 위해 사용됩니다.</li>
-                <li><strong>AI Service Provider:</strong> 기사 내용의 요약을 생성하기 위해 텍스트 데이터가 AI API로 전송될 수 있습니다. (AI 학습용으로 사용되지 않도록 설정됨)</li>
+                <li><strong>AI 업체 (OpenAI):</strong> 기사 분류와 요약, 기사 사이의 관계 설명, 맞춤 추천을 위해 기사 본문과 제목, 설명을 처리합니다. 읽기 활동으로 수집한 기사의 제목과 설명도 포함됩니다. 이름과 이메일 주소는 보내지 않습니다.</li>
+                <li><strong>뉴스 검색 업체 (네이버, NewsAPI):</strong> 관련 뉴스를 찾기 위해 최근 기사 제목에서 만든 검색어를 보냅니다.</li>
+                <li><strong>Google:</strong> 로그인에 사용합니다.</li>
             </ul>
+            <p>Google API와 확장 프로그램으로 받은 정보는 제한적 사용(Limited Use) 요건을 포함한 <a href="https://developer.chrome.com/docs/webstore/program-policies/policies">Chrome 웹 스토어 사용자 데이터 정책</a>을 지켜 사용합니다.</p>
 
             <h2>4. 개인정보의 보유 및 이용 기간</h2>
-            <p>사용자의 개인정보는 서비스 이용 기간 동안 보관되며, 사용자가 계정 탈퇴를 요청하거나 확장 프로그램을 삭제하고 데이터 파기를 요청할 경우 지체 없이 파기됩니다.</p>
+            <p>사용자의 개인정보는 서비스 이용 기간 동안 보관되며, 사용자가 계정 탈퇴를 요청하거나 확장 프로그램을 삭제하고 데이터 파기를 요청할 경우 서비스에서 바로 삭제하고, 서버의 자동 백업에서는 약 2주 안에 삭제됩니다. 문맥 학습을 끄면 새로 수집하지 않으며, 이미 수집한 기록은 계정을 삭제하거나 삭제를 요청할 때까지 남습니다.</p>
 
             <h2>5. 사용자의 권리</h2>
-            <p>사용자는 언제든지 자신의 개인정보에 대한 열람, 정정, 삭제를 요청할 수 있습니다. 대시보드 왼쪽 아래의 "내 데이터 내려받기"로 저장한 기사와 읽기 기록을 파일로 받을 수 있고, "계정 삭제"로 계정과 모든 데이터를 바로 삭제할 수 있습니다. 아래 연락처로 문의해 주셔도 즉시 조치하겠습니다.</p>
+            <p>사용자는 언제든지 자신의 개인정보에 대한 열람, 정정, 삭제를 요청할 수 있습니다. 문맥 학습은 확장 프로그램 팝업에서 언제든지 켜고 끌 수 있습니다. 대시보드 왼쪽 아래의 "내 데이터 내려받기"로 저장한 기사와 읽기 기록을 파일로 받을 수 있고, "계정 삭제"로 계정과 모든 데이터를 바로 삭제할 수 있습니다. 아래 연락처로 문의해 주셔도 즉시 조치하겠습니다.</p>
 
             <h2>6. 개인정보 보호책임자 및 문의처</h2>
             <div class="contact-box">

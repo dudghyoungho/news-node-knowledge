@@ -47,15 +47,21 @@ const NEWS_DOMAINS = [
     "woowahan.com"          // 우아한형제들 기술블로그 (techblog.woowahan.com)
 ];
 
+// 로그인하고 읽기 기록 수집에 동의한 사용자인지. 아니면 뉴스 페이지에 아무것도 넣지 않는다.
+async function hasTrackingConsent() {
+    const s = await chrome.storage.local.get(['api_token', 'trackingConsent', 'isDemo']);
+    return Boolean(s.api_token) && s.trackingConsent === true && !s.isDemo;
+}
+
 // 3. 탭 업데이트 감지 (Lazy Injection & Duplicate Check)
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     // 페이지 로딩이 완료되었고 URL이 존재할 때만 실행
     if (changeInfo.status === 'complete' && tab.url) {
         
         // 현재 URL이 화이트리스트에 포함되는지 확인
         const isNewsSite = NEWS_DOMAINS.some(domain => tab.url.includes(domain));
         
-        if (isNewsSite) {
+        if (isNewsSite && await hasTrackingConsent()) {
             // console.log(`[NewsNode] Target detected: ${tab.url}`);
 
             // [핵심] 스크립트 중복 주입 방지를 위한 사전 체크 (PING)

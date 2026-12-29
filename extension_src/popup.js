@@ -6,12 +6,33 @@ const SERVER_URL = typeof CONFIG !== 'undefined' ? CONFIG.API_BASE_URL : "https:
 console.log(`[Popup] Current Env: ${typeof CONFIG !== 'undefined' ? CONFIG.ENV : 'DEV'}`);
 console.log(`[Popup] Server URL: ${SERVER_URL}`);
 
+// 읽기 기록 수집 동의 문구. 보내는 항목(content_script.js의 logData)이나 쓰임이 바뀌면
+// 여기와 개인정보처리방침(privacy.html)을 같이 고친다.
+const CONSENT_TEXT = {
+    KR: {
+        title: "읽기 기록을 수집해도 될까요?",
+        intro: "문맥 학습(Context Learning)을 켜면, 지원하는 뉴스·블로그 사이트에서 기사를 7초 이상 볼 때 아래 정보를 News Node 서버로 보내 내 계정에 저장합니다.",
+        items: ["기사 주소, 제목, 설명, 대표 이미지 주소, 분류", "머문 시간, 스크롤 깊이, 클릭 수", "선택한 지역(KR/AU)"],
+        use: "맞춤 추천과 내 서재, 지식 그래프에만 씁니다. 추천에 반영할 때 기사 제목과 설명을 OpenAI가 처리합니다. 동의하지 않아도 요약과 저장은 그대로 쓸 수 있고, 언제든지 끌 수 있습니다.",
+        yes: "동의하고 켜기", no: "동의하지 않음", policy: "개인정보처리방침",
+    },
+    AU: {
+        title: "Can we record your reading activity?",
+        intro: "With Context Learning on, when you view an article on a supported news or blog site for 7 seconds or more, we send the following to the News Node server and store it in your account.",
+        items: ["Article address, title, description, main image address and category", "Time spent, scroll depth and number of clicks", "Your selected region (KR/AU)"],
+        use: "We use it only for your recommendations, library and knowledge graph. To personalize recommendations, OpenAI processes the article title and description. Summaries and saving work without this, and you can turn it off at any time.",
+        yes: "Agree and turn on", no: "Don't agree", policy: "Privacy Policy",
+    },
+};
+
 document.addEventListener('DOMContentLoaded', () => {
     // ----------------------------------------------------------------
     // 1. DOM Elements Selection
     // ----------------------------------------------------------------
     const loginSection = document.getElementById('login-section');
     const mainSection = document.getElementById('main-section');
+    const consentSection = document.getElementById('consent-section');
+    const trackingSettings = document.getElementById('tracking-settings');
     
     // Buttons
     const btnGoogle = document.getElementById('btn-google-login');
@@ -31,25 +52,30 @@ document.addEventListener('DOMContentLoaded', () => {
     let userToken = null;
     let currentUrl = "";
     let currentRegion = 'KR'; // Default
+    let isDemo = false;             // 데모 계정은 여러 사람이 함께 쓰므로 읽기 기록을 남기지 않는다
+    let trackingConsent;            // true: 동의, false: 거절·끔, undefined: 아직 묻지 않음
 
     // ----------------------------------------------------------------
     // 2. Initialization (Token, Region, Tracking Settings)
     // ----------------------------------------------------------------
-    chrome.storage.local.get(['api_token', 'region', 'enableTracking'], (result) => {
+    chrome.storage.local.get(['api_token', 'region', 'trackingConsent', 'enableTracking', 'isDemo'], (result) => {
         // 2-1. Load Region
         if (result.region) {
             currentRegion = result.region;
             if(regionSelector) regionSelector.value = currentRegion;
         }
 
-        // 2-2. Load Tracking Setting
-        const isTrackingEnabled = result.enableTracking !== false; 
-        if(toggleTracking) toggleTracking.checked = isTrackingEnabled;
+        // 2-2. Load Tracking Consent
+        // 예전 버전(enableTracking)은 묻지 않고 켜 두었으므로, 켜져 있던 값은 동의로 보지 않는다.
+        // 직접 꺼 둔 값(false)은 거절로 존중해 다시 묻지 않는다.
+        isDemo = result.isDemo === true;
+        trackingConsent = result.trackingConsent;
+        if (trackingConsent === undefined && result.enableTracking === false) trackingConsent = false;
 
         // 2-3. Check Login
         if (result.api_token) {
             userToken = result.api_token;
-            showMainSection();
+            enterAfterLogin();
         } else {
             showLoginSection();
         }
@@ -63,6 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(regionSelector) {
         regionSelector.addEventListener('change', (e) => {
             currentRegion = e.target.value;
+            fillConsentText();
             chrome.storage.local.set({ 'region': currentRegion }, () => {
                 if (!mainSection.classList.contains('hidden')) {
                     summaryBox.textContent = `Region switched to ${currentRegion}.\nClick button to summarize.`;
@@ -76,18 +103,59 @@ document.addEventListener('DOMContentLoaded', () => {
     // [Tracking Toggle Change]
     if(toggleTracking) {
         toggleTracking.addEventListener('change', (e) => {
-            const isEnabled = e.target.checked;
-            chrome.storage.local.set({ 'enableTracking': isEnabled }, () => {
-                statusMsg.textContent = isEnabled ? "Context learning enabled." : "Context learning disabled.";
-                setTimeout(() => { statusMsg.textContent = ""; }, 1500);
-            });
+            // 켤 때는 무엇을 보내는지 먼저 보여 주고 동의를 받는다. 끄는 것은 바로 한다.
+            if (e.target.checked) showConsentSection();
+            else saveConsent(false);
+        });
+    }
+
+    // [Consent Buttons]
+    document.getElementById('btn-consent-yes').addEventListener('click', () => { saveConsent(true); showMainSection(); });
+    document.getElementById('btn-consent-no').addEventListener('click', () => { saveConsent(false); showMainSection(); });
+
+    function saveConsent(agreed) {
+        trackingConsent = agreed;
+        if(toggleTracking) toggleTracking.checked = agreed;
+        chrome.storage.local.set({ 'trackingConsent': agreed }, () => {
+            statusMsg.textContent = agreed ? "Context learning enabled." : "Context learning disabled.";
+            setTimeout(() => { statusMsg.textContent = ""; }, 1500);
         });
     }
 
     // ----------------------------------------------------------------
     // 4. Helper Functions (Screen Transition)
     // ----------------------------------------------------------------
+    // 로그인한 뒤 처음 보여 줄 화면: 아직 고르지 않았으면 동의부터 묻는다
+    function enterAfterLogin() {
+        if (!isDemo && trackingConsent === undefined) showConsentSection();
+        else showMainSection();
+    }
+
+    function fillConsentText() {
+        const text = CONSENT_TEXT[currentRegion] || CONSENT_TEXT.KR;
+        const put = (id, value) => { document.getElementById(id).textContent = value; };
+        put('consent-title', text.title);
+        put('consent-intro', text.intro);
+        put('consent-use', text.use);
+        put('btn-consent-yes', text.yes);
+        put('btn-consent-no', text.no);
+        put('consent-policy', text.policy);
+        document.getElementById('consent-items').replaceChildren(...text.items.map(item => {
+            const li = document.createElement('li');
+            li.textContent = item;
+            return li;
+        }));
+    }
+
+    function showConsentSection() {
+        fillConsentText();
+        if(loginSection) loginSection.classList.add('hidden');
+        if(mainSection) mainSection.classList.add('hidden');
+        consentSection.classList.remove('hidden');
+    }
+
     function showLoginSection() {
+        consentSection.classList.add('hidden');
         if(loginSection) loginSection.classList.remove('hidden');
         if(mainSection) mainSection.classList.add('hidden');
         if(statusMsg) statusMsg.textContent = "";
@@ -101,7 +169,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function showMainSection() {
         if(loginSection) loginSection.classList.add('hidden');
+        consentSection.classList.add('hidden');
         if(mainSection) mainSection.classList.remove('hidden');
+        if(toggleTracking) toggleTracking.checked = trackingConsent === true;
+        if(trackingSettings) trackingSettings.classList.toggle('hidden', isDemo);
         
         if(btnSummarize) {
             btnSummarize.classList.remove('hidden');
@@ -147,8 +218,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (data.token) {
                         userToken = data.token;
                         chrome.storage.local.set({ 'api_token': userToken }, () => {
-                            showMainSection();
                             statusMsg.textContent = "";
+                            enterAfterLogin();
                         });
                     } else {
                         throw new Error(data.error || "Login failed");
@@ -182,8 +253,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (response.ok && data.token) {
                     // 2. Save Token (Same key 'api_token' as Google Login)
                     userToken = data.token;
+                    isDemo = true;
                     chrome.storage.local.set({ 
                         'api_token': userToken,
+                        'isDemo': true,
                         'username': data.username // Optional: if you want to display name
                     }, () => {
                         console.log("✅ Demo Token Saved");
@@ -206,8 +279,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if(btnLogout) {
         btnLogout.addEventListener('click', (e) => {
             e.preventDefault(); 
-            chrome.storage.local.remove(['api_token'], () => {
+            // 다음에 로그인하는 사람이 다를 수 있으므로 동의도 함께 지운다
+            chrome.storage.local.remove(['api_token', 'trackingConsent', 'isDemo'], () => {
                 userToken = null;
+                isDemo = false;
+                trackingConsent = undefined;
                 showLoginSection();
             });
         });
