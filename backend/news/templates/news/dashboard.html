@@ -32,6 +32,7 @@
 
     <link rel="stylesheet" href="{% static 'news/css/dashboard.css' %}">
     <link rel="stylesheet" href="{% static 'news/css/search.css' %}">
+    <link rel="stylesheet" href="{% static 'news/css/today.css' %}">
     <link rel="shortcut icon" type="image/x-icon" href="{% static 'news/favicon.ico' %}">
 
     <style>
@@ -72,11 +73,13 @@
     {% include 'news/components/sidebar.html' %}
 
     <div class="main-content">
-        <div class="graph-background">
+        {% include 'news/views/today.html' %}
+
+        <div class="graph-background" style="display: none;">
             <iframe src="/api/news/graph/" id="graph-frame" allowtransparency="true"></iframe>
         </div>
 
-        <div id="view-knowledge" class="view-section active">
+        <div id="view-knowledge" class="view-section">
             {% include 'news/views/knowledge.html' %}
         </div>
 
@@ -135,6 +138,7 @@
     <script src="{% static 'news/js/modules/dashboard_ui.js' %}"></script>
     <script src="{% static 'news/js/modules/dashboard_data.js' %}"></script>
     <script src="{% static 'news/js/modules/dashboard_search.js' %}"></script>
+    <script src="{% static 'news/js/modules/dashboard_today.js' %}"></script>
     <script src="{% static 'news/js/dashboard.js' %}"></script>
 </body>
 </html>

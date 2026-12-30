@@ -2,7 +2,10 @@
     <div class="menu-group">
         <div class="logo">News-Node-Knowledge</div>
         
-        <div class="menu-item active" data-target="view-knowledge">
+        <div class="menu-item active" data-target="view-today">
+            {% if region == 'AU' %}Today's Page{% else %}오늘의 지면{% endif %}
+        </div>
+        <div class="menu-item" data-target="view-knowledge">
             My Knowledge
         </div>
         <div class="menu-item" data-target="view-librarian">

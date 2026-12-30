@@ -196,3 +196,49 @@ class UserActionLog(models.Model):
             models.Index(fields=['article_url']),
             models.Index(fields=['action']), # 행동별 통계 뽑기 용이
         ]
+
+# ==========================================
+# 4. DailyPage (오늘의 지면)
+# ==========================================
+class DailyPage(models.Model):
+    """
+    [오늘의 지면] 하루 한 장. 서비스가 기사를 골라 놓고, 사용자가 세 칸을 채운다.
+    - 연결: 새 기사(link_new)와 내가 읽은 기사(link_mine)를 잇거나(YES) 관계없다고(NO) 판단
+    - Remind: 내가 읽은 기사(remind_article)의 질문에 한 줄(line)을 쓴다
+    - Recommend: 두 기사(pick_a, pick_b) 중 서재에 넣을 것을 고른다
+    구성은 그날 처음 열 때 정해지고 하루 동안 바뀌지 않는다(today_service).
+    """
+    class LinkChoice(models.TextChoices):
+        YES = 'YES', '연결함'
+        NO = 'NO', '관계없음'
+
+    class PickChoice(models.TextChoices):
+        A = 'A', '첫째 기사'
+        B = 'B', '둘째 기사'
+        NONE = 'NONE', '둘 다 넘김'
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='daily_pages')
+    region = models.CharField(max_length=10, choices=Article.Region.choices, default=Article.Region.KR)
+    date = models.DateField()
+
+    link_new = models.ForeignKey(Article, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    link_mine = models.ForeignKey(Article, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    link_choice = models.CharField(max_length=4, choices=LinkChoice.choices, blank=True, default='')
+
+    remind_article = models.ForeignKey(Article, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    question = models.TextField(blank=True, default='')
+    line = models.CharField(max_length=120, blank=True, default='', help_text="사용자가 쓴 한 줄")
+
+    pick_a = models.ForeignKey(Article, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    pick_b = models.ForeignKey(Article, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    pick_choice = models.CharField(max_length=4, choices=PickChoice.choices, blank=True, default='')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-date']
+        constraints = [models.UniqueConstraint(fields=['user', 'region', 'date'], name='daily_page_once_a_day')]
+
+    def __str__(self):
+        return f"DailyPage: {self.user.username} {self.region} {self.date}"

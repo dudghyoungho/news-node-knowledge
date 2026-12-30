@@ -74,6 +74,11 @@ document.addEventListener("DOMContentLoaded", function() {
         console.error("❌ DashboardUI module is missing.");
     }
 
+    // 2-4. 오늘의 지면 (첫 화면)
+    if (window.DashboardToday) {
+        DashboardToday.init(currentRegion);
+    }
+
     // 2-3. 서재 검색 탭
     if (window.DashboardSearch) {
         DashboardSearch.init(currentRegion);

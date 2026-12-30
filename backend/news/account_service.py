@@ -9,9 +9,9 @@
 from django.utils import timezone
 
 from .access import is_demo_user
-from .models import Article, UserActionLog, UserProfile
+from .models import Article, DailyPage, UserActionLog, UserProfile
 
-EXPORT_VERSION = 1
+EXPORT_VERSION = 2   # 2: daily_pages(오늘의 지면) 추가
 
 
 def _iso(dt):
@@ -45,6 +45,15 @@ def export_user_data(user):
             {**a, "created_at": _iso(a["created_at"]), "published_at": _iso(a["published_at"])} for a in articles
         ],
         "reading_logs": [{**l, "timestamp": _iso(l["timestamp"])} for l in logs],
+        "daily_pages": [
+            {"date": p["date"].isoformat(), "region": p["region"], "link_choice": p["link_choice"],
+             "linked_new": p["link_new__url"], "linked_mine": p["link_mine__url"],
+             "question": p["question"], "line": p["line"], "about": p["remind_article__url"],
+             "pick_choice": p["pick_choice"], "pick_a": p["pick_a__url"], "pick_b": p["pick_b__url"]}
+            for p in DailyPage.objects.filter(user=user).order_by("date").values(
+                "date", "region", "link_choice", "link_new__url", "link_mine__url", "question", "line",
+                "remind_article__url", "pick_choice", "pick_a__url", "pick_b__url")
+        ],
     }
 
 
@@ -62,6 +71,7 @@ def delete_user_account(user):
     counts = {
         "articles": Article.objects.filter(user=user).count(),
         "reading_logs": UserActionLog.objects.filter(user=user).count(),
+        "daily_pages": DailyPage.objects.filter(user=user).count(),
     }
-    user.delete()   # Article·UserActionLog·UserProfile·Token 모두 CASCADE
+    user.delete()   # Article·UserActionLog·UserProfile·DailyPage·Token 모두 CASCADE
     return counts

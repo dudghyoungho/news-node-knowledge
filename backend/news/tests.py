@@ -1462,7 +1462,7 @@ class AccountDataTests(TestCase):
     def test_delete_removes_account_and_all_my_data_only(self):
         r = self.client_for(self.me).post("/api/news/me/delete/", {"confirm": "DELETE"}, format="json")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.data["deleted"], {"articles": 1, "reading_logs": 1})
+        self.assertEqual(r.data["deleted"], {"articles": 1, "reading_logs": 1, "daily_pages": 0})
         self.assertFalse(get_user_model().objects.filter(pk=self.me.pk).exists())
         self.assertFalse(Article.objects.filter(url="https://news.example.com/mine").exists())
         self.assertFalse(UserActionLog.objects.filter(article_url="https://news.example.com/mine").exists())
@@ -2396,3 +2396,135 @@ class SpaceScriptTests(SimpleTestCase):
         self.assertIn("/api/news/graph/data/", js)
         self.assertNotIn("https://", js)
         self.assertNotIn("TextureLoader", js)        # 기사 사진을 3D 안에 넣지 않는다
+
+
+# ---------------------------------------------------------------------------
+# 오늘의 지면: 하루 한 장을 차려 놓고 사용자가 세 칸(연결·한 줄·고르기)을 채운다
+# ---------------------------------------------------------------------------
+from news.access import my_articles  # noqa: E402
+from news.models import DailyPage  # noqa: E402
+
+
+@override_settings(STORAGES=PLAIN_STATIC)
+class TodayPageTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.owner = User.objects.create_superuser("today_rss_owner", password=None)
+        cls.me = User.objects.create_user("today_me")
+        cls.other = User.objects.create_user("today_other")
+        cls.demo = User.objects.create_user(DEMO_USERNAME)
+        UserProfile.objects.create(user=cls.me, embedding_user=vec(1))
+        now = dj_tz.now()
+
+        def article(user, name, seed, source, days_ago=0, **kw):
+            return Article.objects.create(
+                user=user, title=name, summary=f"{name} 요약", url=f"https://news.example.com/today-{name}",
+                embedding=vec(seed), embedding_model=ai_service.EMBEDDING_MODEL, status=Article.Status.SAVED,
+                region="KR", source=source, article_type="INSIGHT", category=kw.pop("category", "경제"),
+                created_at=now - dj_tz.timedelta(days=days_ago), **kw)
+
+        cls.mine = [article(cls.me, f"mine{i}", 10 + i, Article.Source.USER_SAVED, days_ago=3) for i in range(3)]
+        cls.secret = article(cls.other, "secret", 10, Article.Source.USER_SAVED, days_ago=3)   # 남의 개인 기사
+        cls.fresh = [article(cls.owner, f"fresh{i}", 200 + i, Article.Source.RSS_CRAWLED, category=c)
+                     for i, c in enumerate(["경제", "사회", "스포츠", "세계", "IT/과학", "문화"])]
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.client.force_authenticate(self.me)
+        patcher = mock.patch("news.rag_service.get_completion", return_value="책임은 누가 져야 할까요?")
+        self.gpt = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def get(self, **params):
+        return self.client.get("/api/news/today/", {"region": "KR", **params})
+
+    def post(self, **body):
+        return self.client.post("/api/news/today/", {"region": "KR", **body}, format="json")
+
+    def test_page_has_three_blocks_made_from_my_library_and_public_news(self):
+        data = self.get().data
+        my_ids, fresh_ids = {a.id for a in self.mine}, {a.id for a in self.fresh}
+        self.assertIn(data["link"]["new"]["id"], fresh_ids)
+        self.assertIn(data["link"]["mine"]["id"], my_ids)
+        self.assertIn(data["remind"]["article"]["id"], my_ids)
+        self.assertEqual(data["remind"]["question"], "책임은 누가 져야 할까요?")      # "🧩 [퀴즈]" 머리표는 뺀다
+        picks = {data["pick"]["a"]["id"], data["pick"]["b"]["id"]}
+        self.assertTrue(picks <= fresh_ids and len(picks) == 2)
+        self.assertNotIn(data["link"]["new"]["id"], picks)
+        self.assertEqual((data["issue"], data["done"], data["persist"]), (1, False, True))
+        self.assertEqual(len(data["week"]), 7)
+        self.assertEqual(sum(d["today"] for d in data["week"]), 1)
+
+    def test_page_stays_the_same_all_day_and_gpt_runs_once(self):
+        first, second = self.get().data, self.get().data
+        self.assertEqual(first, second)
+        self.assertEqual(DailyPage.objects.filter(user=self.me).count(), 1)
+        self.assertEqual(self.gpt.call_count, 1)
+
+    def test_other_peoples_private_articles_never_appear(self):
+        shown = _json.dumps(self.get().data, ensure_ascii=False)
+        self.assertNotIn(self.secret.url, shown)
+
+    def test_filling_the_three_blocks_completes_the_page(self):
+        self.get()
+        self.assertEqual(self.post(link="YES").data["link"]["choice"], "YES")
+        self.assertEqual(self.post(line="  신탁은   공공이 먼저 ").data["remind"]["line"], "신탁은 공공이 먼저")
+        self.assertFalse(self.post(link="NO").data["done"])                 # 연결은 고칠 수 있다
+        data = self.post(pick="NONE").data
+        self.assertEqual((data["link"]["choice"], data["pick"]["choice"], data["done"]), ("NO", "NONE", True))
+        today = next(d for d in data["week"] if d["today"])
+        self.assertEqual((today["link"], today["line"], today["pick"]), (True, True, True))
+
+    def test_picked_article_goes_into_my_library_once(self):
+        page = self.get().data
+        before = list(UserProfile.objects.get(user=self.me).embedding_user)
+        self.assertEqual(self.post(pick="A").data["pick"]["choice"], "A")
+        picked = page["pick"]["a"]["id"]
+        self.assertTrue(my_articles(self.me).filter(id=picked).exists())
+        self.assertNotEqual(list(UserProfile.objects.get(user=self.me).embedding_user), before)
+        self.assertEqual(self.post(pick="B").status_code, 400)             # 한 번 고르면 바꾸지 못한다
+        self.assertEqual(self.post(pick="A").status_code, 200)             # 같은 값을 다시 보내는 것은 괜찮다
+        self.assertEqual(UserActionLog.objects.filter(user=self.me, action="SAVE").count(), 1)
+
+    def test_bad_input_is_refused(self):
+        self.get()
+        self.assertEqual(self.post(link="MAYBE").status_code, 400)
+        self.assertEqual(self.post(pick="C").status_code, 400)
+        self.assertEqual(self.post(line="가" * 121).status_code, 400)
+        self.assertEqual(DailyPage.objects.get(user=self.me).line, "")
+
+    def test_demo_account_page_is_not_saved(self):
+        self.client.force_authenticate(self.demo)
+        data = self.get().data
+        self.assertEqual((data["persist"], data["issue"]), (False, 1))
+        self.assertEqual(self.post(line="데모 방문자의 글", pick="A").status_code, 200)
+        self.assertFalse(DailyPage.objects.filter(user=self.demo).exists())
+        self.assertFalse(UserActionLog.objects.filter(user=self.demo).exists())
+
+    def test_login_is_required_and_bad_region_falls_back(self):
+        self.assertIn(APIClient().get("/api/news/today/").status_code, (401, 403))
+        self.assertEqual(self.get(region="XX").data["region"], "KR")
+
+    def test_my_pages_are_in_my_export_and_deleted_with_my_account(self):
+        self.get()
+        self.post(line="내가 쓴 한 줄")
+        exported = _json.loads(self.client.get("/api/news/me/export/").content)
+        self.assertEqual([p["line"] for p in exported["daily_pages"]], ["내가 쓴 한 줄"])
+        self.assertEqual(self.client.post("/api/news/me/delete/", {"confirm": "DELETE"}, format="json").status_code, 200)
+        self.assertFalse(DailyPage.objects.exists())
+
+    def test_dashboard_opens_on_the_page_and_landing_keeps_its_words(self):
+        client = Client()
+        client.force_login(self.me)
+        html = client.get("/api/news/dashboard/?region=KR").content.decode()
+        self.assertIn('id="view-today" class="view-section active"', html)
+        self.assertIn("NODE-NEWS", html)
+        self.assertIn("news/js/modules/dashboard_today.js", html)
+        landing = Client().get("/").content.decode()
+        for words in ("News Node Knowledge", "휘발되는 뉴스를 영구적인 지식 자산으로 만드세요.", "AI 3-Line Summary",
+                      "Knowledge Graph", "AI Librarian", "View Live Demo (Guest)",
+                      "No sign-up required. Access pre-loaded data instantly."):
+            self.assertIn(words, landing)
+        self.assertNotIn("https://", landing)

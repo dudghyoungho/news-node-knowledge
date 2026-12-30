@@ -1,0 +1,77 @@
+{# 오늘의 지면: 틀과 고정 문구만 서버가 그리고, 기사·질문·채운 칸은 dashboard_today.js가 글자로 넣는다 #}
+<div id="view-today" class="view-section active">
+<div class="tp" id="tp" data-link="" data-line="" data-pick="" data-region="{{ region }}">
+  <main class="tp-page">
+    <header class="tp-mast">
+      <h1>NODE-NEWS</h1>
+      <div class="tp-under">
+        <span><span id="tp-date"></span><span class="tp-issue" id="tp-issue"></span></span>
+        <svg class="tp-marks" width="84" height="16" viewBox="0 0 84 16" role="img" aria-label="{% if region == 'AU' %}Blocks filled today{% else %}오늘 채운 칸{% endif %}">
+          <line x1="16" y1="8" x2="36" y2="8"/><line x1="48" y1="8" x2="68" y2="8"/>
+          <circle class="m-link" cx="10" cy="8" r="6"/><circle class="m-line" cx="42" cy="8" r="6"/><circle class="m-pick" cx="74" cy="8" r="6"/>
+        </svg>
+      </div>
+    </header>
+
+    <p class="tp-note" id="tp-note" role="status" hidden></p>
+
+    <section class="tp-blk" id="tp-link" hidden>
+      <h2 class="tp-lab">{% if region == 'AU' %}Connect{% else %}연결{% endif %}</h2>
+      <div class="tp-link-grid">
+        <div class="tp-ph new tp-open" data-read="new" tabindex="0" role="button" aria-label="{% if region == 'AU' %}Read article{% else %}기사 읽기{% endif %}"><img referrerpolicy="no-referrer" alt=""></div>
+        <div class="tp-join">
+          <span class="tp-dot a"></span><span class="tp-dot b"></span>
+          <button type="button" class="tp-btn-join" aria-label="{% if region == 'AU' %}Connect the two articles{% else %}두 기사 연결{% endif %}">＋</button>
+          <button type="button" class="tp-btn-skip" aria-label="{% if region == 'AU' %}Not related{% else %}연결하지 않기{% endif %}">×</button>
+        </div>
+        <div class="tp-ph mine old tp-open" data-read="mine" tabindex="0" role="button" aria-label="{% if region == 'AU' %}Read article{% else %}기사 읽기{% endif %}"><img referrerpolicy="no-referrer" alt=""></div>
+        <div class="tp-txt new tp-open" data-read="new"><h3></h3><p class="tp-meta"></p></div>
+        <div class="tp-txt mine tp-open" data-read="mine"><h3></h3><p class="tp-meta"></p></div>
+      </div>
+    </section>
+
+    <div class="tp-row2">
+      <section class="tp-blk" id="tp-remind" hidden>
+        <h2 class="tp-lab">Remind</h2>
+        <div class="tp-src tp-open" data-read="remind">
+          <div class="tp-ph old"><img referrerpolicy="no-referrer" alt=""></div>
+          <div><h3></h3><p class="tp-meta"></p></div>
+        </div>
+        <p class="tp-q" id="tp-q"></p>
+        <form class="tp-write" id="tp-write">
+          <input id="tp-input" maxlength="120" autocomplete="off" placeholder="Review your knowledge" aria-label="{% if region == 'AU' %}My line{% else %}내 생각 한 줄{% endif %}">
+          <button aria-label="{% if region == 'AU' %}Put it on the page{% else %}지면에 싣기{% endif %}">→</button>
+        </form>
+        <blockquote class="tp-mine-line"><p id="tp-line"></p><footer><span id="tp-line-by"></span><button class="tp-edit" id="tp-edit" type="button">{% if region == 'AU' %}Edit{% else %}고치기{% endif %}</button></footer></blockquote>
+      </section>
+
+      <section class="tp-blk tp-pick" id="tp-pick" hidden>
+        <h2 class="tp-lab">Recommend</h2>
+        <div class="tp-cards">
+          {% for k in 'ab' %}
+          <article class="tp-card" data-k="{{ k }}">
+            <div class="tp-ph tp-open" data-read="{{ k }}" tabindex="0" role="button" aria-label="{% if region == 'AU' %}Read article{% else %}기사 읽기{% endif %}"><img referrerpolicy="no-referrer" alt=""><button type="button" class="tp-keep" aria-label="{% if region == 'AU' %}Add to my library{% else %}서재에 넣기{% endif %}">＋</button></div>
+            <h3 class="tp-open" data-read="{{ k }}"></h3><p class="tp-meta"></p>
+          </article>
+          {% endfor %}
+        </div>
+        <button class="tp-none" id="tp-none" type="button">{% if region == 'AU' %}Skip both{% else %}둘 다 넘기기{% endif %}</button>
+      </section>
+    </div>
+
+    <footer class="tp-foot">
+      <div class="tp-week" id="tp-week" aria-label="{% if region == 'AU' %}Pages made this week{% else %}이번 주에 만든 지면{% endif %}"></div>
+      <div class="tp-end" aria-live="polite"><span class="tp-seal">{% if region == 'AU' %}DONE{% else %}완성{% endif %}</span>{% if region == 'AU' %}Today's page is done{% else %}오늘 지면 끝{% endif %}</div>
+    </footer>
+  </main>
+
+  <div class="tp-scrim" id="tp-scrim"></div>
+  <aside class="tp-sheet" id="tp-sheet" aria-label="{% if region == 'AU' %}Article{% else %}기사 읽기{% endif %}" aria-hidden="true">
+    <button type="button" class="tp-x" id="tp-x" aria-label="{% if region == 'AU' %}Close{% else %}닫기{% endif %}">×</button>
+    <div class="tp-ph"><img id="tp-r-img" referrerpolicy="no-referrer" alt=""></div>
+    <h3 id="tp-r-title"></h3><p class="tp-meta" id="tp-r-src"></p>
+    <ol class="tp-sum" id="tp-r-sum"></ol>
+    <div class="tp-act"><a id="tp-r-link" target="_blank" rel="noopener noreferrer">{% if region == 'AU' %}Original ↗{% else %}원문 ↗{% endif %}</a></div>
+  </aside>
+</div>
+</div>
