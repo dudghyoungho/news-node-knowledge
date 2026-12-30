@@ -15,21 +15,20 @@
             --sans:-apple-system,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif;
         }
         *{box-sizing:border-box;margin:0}
-        body{background:var(--desk);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;align-items:center}
+        body{background:var(--desk);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;min-height:100vh}
         .page{width:100%;max-width:1040px;margin:28px auto;background:var(--paper);padding:26px 48px 44px;box-shadow:0 18px 40px -18px rgba(0,0,0,.35)}
         .mast h1{font-family:var(--display);font-weight:900;font-size:clamp(36px,7.4vw,72px);letter-spacing:.005em;line-height:1.15;text-align:center;padding:6px 0 12px;border-bottom:1px solid var(--ink)}
         .under{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:4px solid var(--ink);font-size:14px;color:var(--mute)}
         .marks circle{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
         .marks circle.on{fill:var(--red);stroke:var(--red)}
         .marks line{stroke:var(--ink);stroke-width:1;stroke-dasharray:2 3}
-        .lead{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:40px;align-items:center;padding:34px 0 30px}
+        .lead{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:44px;align-items:center;padding:34px 0 34px}
         .lead p{font-family:var(--serif);font-size:clamp(22px,3.1vw,32px);line-height:1.45;word-break:keep-all}
         .lead p b{font-weight:900}
         .lead p .ko{display:block;font-size:.62em;color:var(--mute);margin-top:14px;font-weight:500}
-        .lead svg{width:100%;height:auto;display:block}
-        .lead .e{stroke:var(--ink);stroke-width:1;opacity:.35}
-        .lead .n{fill:var(--ink)}
-        .lead .t line{stroke:var(--red);stroke-width:1.5} .lead .t circle{fill:var(--red)} .lead .t .ring{fill:none;stroke:var(--red);stroke-width:2}
+        svg .e{stroke:var(--ink);stroke-width:1;opacity:.35}
+        svg .n{fill:var(--ink)}
+        svg .t line{stroke:var(--red);stroke-width:1.5} svg .t circle{fill:var(--red)} svg .t .ring{fill:none;stroke:var(--red);stroke-width:2}
         .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--ink)}
         .col{padding:22px 26px 24px}
         .col:first-child{padding-left:0} .col:last-child{padding-right:0}
@@ -37,17 +36,58 @@
         .col .no{font:700 13px/1 var(--sans);letter-spacing:.1em;color:var(--red);margin-bottom:12px}
         .col h3{font-family:var(--serif);font-weight:700;font-size:21px;line-height:1.3;margin-bottom:8px}
         .col p{font-size:14px;color:var(--mute)}
-        .cta{border-top:4px solid var(--ink);padding-top:24px;display:flex;align-items:center;gap:22px;flex-wrap:wrap}
-        #btn-demo{font:700 17px var(--sans);color:var(--paper);background:var(--ink);border:2px solid var(--ink);padding:14px 26px;cursor:pointer;transition:background .2s,border-color .2s}
-        #btn-demo:hover:not(:disabled){background:var(--red);border-color:var(--red)}
-        #btn-demo:focus-visible{outline:2px solid var(--red);outline-offset:3px}
-        #btn-demo:disabled{opacity:.6;cursor:not-allowed}
-        .cta p{font-size:13px;color:var(--mute)}
+        .cta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:26px}
+        .btn{display:inline-block;font:700 16px var(--sans);color:var(--paper);background:var(--ink);border:2px solid var(--ink);padding:13px 22px;cursor:pointer;text-decoration:none;transition:background .2s,border-color .2s,color .2s}
+        .btn:hover:not(:disabled){background:var(--red);border-color:var(--red);color:var(--paper)}
+        .btn.ghost{background:none;color:var(--ink)}
+        .btn:focus-visible,a:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+        .btn:disabled{opacity:.6;cursor:not-allowed}
+        .lead .fine{font:400 13px/1.5 var(--sans);color:var(--mute);margin-top:12px}
+        /* 제품 모습: 오늘의 지면을 줄여 그린 그림 (사진 자리는 망점) */
+        .ph{display:block;background:radial-gradient(circle at 1px 1px,#b9b2a2 1px,transparent 1.6px) 0 0/7px 7px #d9d3c5}
+        .sheet{background:#faf8f3;border:1px solid var(--ink);padding:14px 16px 16px;box-shadow:6px 6px 0 var(--line)}
+        .sheet figcaption{font:900 20px var(--display);text-align:center;padding-bottom:8px;border-bottom:3px solid var(--ink);position:relative}
+        .sheet figcaption span{position:absolute;right:0;bottom:9px;font:400 13px var(--sans);color:var(--mute)}
+        .sheet-row{display:grid;grid-template-columns:7fr auto 4fr;align-items:center;margin:14px 0}
+        .sheet-row .ph{height:84px}
+        .sheet-row .ph.old{height:62px;filter:grayscale(1)}
+        .join{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--red);color:#fff;font:700 17px var(--sans);margin:0 -4px;position:relative;z-index:1;box-shadow:-14px 0 0 -15.5px var(--red),14px 0 0 -15.5px var(--red)}
+        .lead .sheet-q{font:500 14px/1.5 var(--serif);color:var(--mute);word-break:keep-all}
+        .lead .sheet-line{font:700 19px/1.4 var(--serif);margin-top:6px;word-break:keep-all}
+        .sheet-week{display:flex;gap:6px;margin-top:14px;padding-top:12px;border-top:1px solid var(--ink)}
+        .sheet-week i{width:20px;height:26px;border:1px dashed var(--line)}
+        .sheet-week i.on{border:1px solid var(--ink);background:linear-gradient(var(--ink) 0 7px,transparent 7px 11px,var(--ink) 11px 13px,transparent 13px)}
+        .sheet-week i.now{border:1px solid var(--ink);background:linear-gradient(var(--red) 0 7px,transparent 7px 11px,var(--red) 11px 13px,transparent 13px)}
+        /* 쓰는 순서 */
+        .steps{list-style:none;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:4px solid var(--ink);counter-reset:s}
+        .steps li{counter-increment:s;padding:16px 18px 18px 0;position:relative}
+        .steps li + li{padding-left:18px;border-left:1px solid var(--line)}
+        .steps b{display:block;font:700 21px var(--serif)}
+        .steps b::before{content:counter(s);font:700 13px var(--sans);color:var(--red);margin-right:8px;vertical-align:2px}
+        .steps span{font-size:14px;color:var(--mute)}
+        .demo{height:112px;margin-bottom:16px;border:1px solid var(--line);background:#faf8f3;overflow:hidden}
+        .demo.sum{list-style:none;padding:10px 14px;display:flex;flex-direction:column;justify-content:center;gap:4px}
+        .demo.sum li{font:500 13px/1.45 var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:12px;border-left:2px solid var(--ink)}
+        .demo.graph svg{width:100%;height:100%;display:block}
+        .demo.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px}
+        .demo.cards .ph{position:relative}
+        .demo.cards .ph.dim{opacity:.45}
+        .demo.cards b{position:absolute;right:6px;bottom:6px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--red);color:#fff;font:700 15px var(--sans)}
+        /* 내 데이터 · 발 */
+        .data{border-top:1px solid var(--ink);padding:20px 0 22px;display:grid;grid-template-columns:auto 1fr auto;gap:28px;align-items:baseline}
+        .data h2{font:700 13px/1 var(--sans);letter-spacing:.1em;color:var(--red)}
+        .data ul{list-style:none;padding:0;display:flex;gap:6px 26px;flex-wrap:wrap;font-size:14px}
+        .data a{color:var(--ink);font-size:14px}
+        .foot{border-top:4px solid var(--ink);padding-top:20px;display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--mute)}
         @media (max-width:760px){
             body{display:block}
             .page{margin:0;padding:18px 20px 34px;box-shadow:none;min-height:100vh}
             .lead{grid-template-columns:1fr;gap:22px;padding:26px 0 24px}
-            .lead svg{max-width:340px}
+            .steps{grid-template-columns:1fr 1fr}
+            .steps li:nth-child(3){padding-left:0;border-left:0}
+            .steps li:nth-child(n+3){border-top:1px solid var(--line)}
+            .data{grid-template-columns:1fr;gap:12px}
+            .data ul{flex-direction:column}
             .cols{grid-template-columns:1fr}
             .col{padding:18px 0}
             .col + .col{border-left:0;border-top:1px solid var(--line)}
@@ -68,12 +108,53 @@
             </div>
         </header>
 
+        <!-- 첫 화면: 한 문장 + 버튼 + 제품 모습 하나 -->
         <section class="lead">
-            <p>
-                Turn fleeting news into <b>permanent knowledge.</b>
-                <span class="ko">휘발되는 뉴스를 영구적인 지식 자산으로 만드세요.</span>
-            </p>
-            <svg viewBox="0 0 280 110" aria-hidden="true">
+            <div>
+                <p>
+                    Turn fleeting news into <b>permanent knowledge.</b>
+                    <span class="ko">휘발되는 뉴스를 영구적인 지식 자산으로 만드세요.</span>
+                </p>
+                <div class="cta">
+                    <button id="btn-demo" class="btn">View Live Demo (Guest)</button>
+                    <a class="btn ghost" href="https://chromewebstore.google.com/detail/news-node-knowledge-ai-ne/onfldbkpmmcaepamcdfbkehekmpbmonj" target="_blank" rel="noopener noreferrer">Chrome Extension ↗</a>
+                </div>
+                <p class="fine">No sign-up required. Access pre-loaded data instantly.</p>
+            </div>
+            <figure class="sheet" aria-label="오늘의 지면 예시">
+                <figcaption>NODE-NEWS <span>예시</span></figcaption>
+                <div class="sheet-row">
+                    <i class="ph"></i><b class="join">＋</b><i class="ph old"></i>
+                </div>
+                <p class="sheet-q">금리가 내리면 내 대출은 어떻게 달라질까요?</p>
+                <p class="sheet-line">고정금리부터 다시 계산해 본다</p>
+                <div class="sheet-week"><i class="on"></i><i class="on"></i><i class="now"></i><i></i><i></i><i></i><i></i></div>
+            </figure>
+        </section>
+
+        <!-- 쓰는 순서 -->
+        <ol class="steps" aria-label="쓰는 순서">
+            <li><b>저장</b><span>읽던 기사에서 확장 버튼</span></li>
+            <li><b>요약</b><span>AI가 핵심 3줄로</span></li>
+            <li><b>연결</b><span>인물·기관·장소로 잇기</span></li>
+            <li><b>복습</b><span>하루 한 장, 내 한 줄</span></li>
+        </ol>
+
+        <!-- 기능: 설명보다 모습을 먼저 -->
+        <section class="cols">
+            <div class="col">
+                <div class="no">01</div>
+                <ol class="demo sum" aria-label="3줄 요약 예시">
+                    <li>기준금리가 석 달째 동결됐다.</li>
+                    <li>물가는 내렸지만 부채가 부담이다.</li>
+                    <li>시장은 내년 초 인하를 본다.</li>
+                </ol>
+                <h3>AI 3-Line Summary</h3>
+                <p>Chrome Extension을 통한<br>원클릭 3줄 요약 및 저장</p>
+            </div>
+            <div class="col">
+                <div class="no">02</div>
+                <div class="demo graph"><svg viewBox="0 0 280 110" aria-hidden="true">
                 <g class="e">
                     <line x1="30" y1="64" x2="58" y2="34"/><line x1="58" y1="34" x2="112" y2="48"/><line x1="30" y1="64" x2="80" y2="76"/><line x1="80" y1="76" x2="112" y2="48"/>
                     <line x1="112" y1="48" x2="140" y2="84"/><line x1="112" y1="48" x2="150" y2="26"/><line x1="150" y1="26" x2="182" y2="60"/><line x1="140" y1="84" x2="182" y2="60"/>
@@ -84,31 +165,33 @@
                     <circle cx="150" cy="26" r="3"/><circle cx="182" cy="60" r="4.5"/><circle cx="214" cy="38" r="3"/><circle cx="228" cy="80" r="3"/>
                 </g>
                 <g class="t"><line x1="96" y1="14" x2="112" y2="48"/><circle cx="96" cy="14" r="4.5"/><circle class="ring" cx="140" cy="84" r="8"/><line x1="214" y1="38" x2="252" y2="22"/><circle cx="252" cy="22" r="4"/></g>
-            </svg>
-        </section>
-
-        <section class="cols">
-            <div class="col">
-                <div class="no">01</div>
-                <h3>AI 3-Line Summary</h3>
-                <p>Chrome Extension을 통한<br>원클릭 3줄 요약 및 저장</p>
-            </div>
-            <div class="col">
-                <div class="no">02</div>
+            </svg></div>
                 <h3>Knowledge Graph</h3>
                 <p>벡터 유사도와 NER로 연결된<br>나만의 지식 지도 시각화</p>
             </div>
             <div class="col">
                 <div class="no">03</div>
+                <div class="demo cards" aria-label="추천 예시"><i class="ph"><b>＋</b></i><i class="ph dim"></i></div>
                 <h3>AI Librarian</h3>
                 <p>과거 기사 복기(Time Capsule) 및<br>취향 기반 맞춤 추천</p>
             </div>
         </section>
 
-        <div class="cta">
-            <button id="btn-demo">View Live Demo (Guest)</button>
-            <p>No sign-up required. Access pre-loaded data instantly.</p>
-        </div>
+        <!-- 내 데이터 -->
+        <section class="data">
+            <h2>내 데이터</h2>
+            <ul>
+                <li>읽기 기록은 동의한 경우에만 모읍니다.</li>
+                <li>언제든 내려받고, 계정과 함께 지울 수 있습니다.</li>
+                <li>팔거나 광고에 쓰지 않습니다.</li>
+            </ul>
+            <a href="/api/news/privacy/">개인정보처리방침</a>
+        </section>
+
+        <footer class="foot">
+            <span>개인이 만들어 무료로 운영하는 서비스입니다.</span>
+            <a class="btn" href="?auto=true">View Live Demo ↗</a>
+        </footer>
     </main>
 
     <script>

@@ -2527,4 +2527,6 @@ class TodayPageTests(TestCase):
                       "Knowledge Graph", "AI Librarian", "View Live Demo (Guest)",
                       "No sign-up required. Access pre-loaded data instantly."):
             self.assertIn(words, landing)
-        self.assertNotIn("https://", landing)
+        self.assertEqual(re.findall(r'(?:src|href)="(https?://[^"]+)"', landing),          # 밖으로 나가는 주소는 웹스토어 하나
+                         ["https://chromewebstore.google.com/detail/news-node-knowledge-ai-ne/onfldbkpmmcaepamcdfbkehekmpbmonj"])
+        self.assertIn('href="/api/news/privacy/"', landing)

@@ -3,7 +3,7 @@
         <div class="logo">News-Node-Knowledge</div>
         
         <div class="menu-item active" data-target="view-today">
-            {% if region == 'AU' %}Today's Page{% else %}오늘의 지면{% endif %}
+            Today's Page
         </div>
         <div class="menu-item" data-target="view-knowledge">
             My Knowledge
@@ -12,10 +12,10 @@
             My Librarian
         </div>
         <div class="menu-item" data-target="view-search">
-            {% if region == 'AU' %}Library Search{% else %}서재 검색{% endif %}
+            Library Search
         </div>
         <a class="menu-item" href="{% url 'space_view' %}?region={{ region }}">
-            {% if region == 'AU' %}Space{% else %}공간{% endif %}
+            Space
         </a>
     </div>
 

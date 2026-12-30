@@ -854,3 +854,50 @@ a.menu-item {
 #view-librarian .grid {
     display: grid !important;
 }
+/* =========================================
+   12. 사이드바: 종이 테마 (오늘의 지면·대문과 같은 색. today.css의 값과 맞춘다)
+   ========================================= */
+.sidebar {
+    background: #F4F1EA;
+    backdrop-filter: none;
+    border-right: 1px solid #1A1A1A;
+    box-shadow: none;
+    color: #1A1A1A;
+}
+.sidebar .logo {
+    font-family: "Playfair Display", "Didot", Georgia, serif;
+    font-weight: 900;
+    font-size: 21px;
+    letter-spacing: 0;
+    line-height: 1.2;
+    color: #1A1A1A;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    margin: 0 25px 28px;
+    padding: 0 0 14px;
+    border-bottom: 4px solid #1A1A1A;
+}
+.sidebar .menu-item { color: #6f695d; font-size: 15px; padding: 13px 25px; }
+.sidebar .menu-item:hover { color: #1A1A1A; background: rgba(26, 26, 26, 0.05); text-decoration: none; }
+.sidebar .menu-item.active { color: #1A1A1A; font-weight: 700; background: none; border-left-color: #A52A2A; }
+.sidebar .menu-item:focus-visible { outline: 2px solid #A52A2A; outline-offset: -2px; }
+.sidebar .sidebar-footer { background: none; border-top: 1px solid #cfc8b8; }
+.sidebar .footer-info p { color: #6f695d; font-size: 13px; }
+.sidebar .footer-links { font-size: 13px; flex-wrap: wrap; }
+.sidebar .footer-links a { color: #1A1A1A; text-decoration: underline; }
+.sidebar .footer-links a:hover { color: #A52A2A; }
+.sidebar .footer-links .dot { color: #6f695d; }
+
+@media (max-width: 768px) {
+    .mobile-menu-btn {
+        background: #F4F1EA;
+        color: #1A1A1A;
+        border: 1px solid #1A1A1A;
+        border-radius: 0;
+        backdrop-filter: none;
+        top: 14px; left: 14px;
+        font-size: 20px; padding: 6px 11px;
+    }
+    .sidebar.open { box-shadow: 10px 0 30px rgba(0, 0, 0, 0.25); }
+    .mobile-overlay { background: rgba(26, 26, 26, 0.38); backdrop-filter: none; }
+}
