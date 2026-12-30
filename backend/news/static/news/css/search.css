@@ -64,7 +64,7 @@
 .lib-discover { margin-top: 34px; }
 .lib-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .lib-tags .keyword-tag { padding: 3px 10px; font-size: 13px; color: var(--ink); border: 1px solid var(--ink); }
-.lib-ext { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lib-ext { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
 
 @media (max-width: 768px) {
     .lib { padding: 0; }
@@ -75,5 +75,23 @@
     .lib-cols, .lib-ext { grid-template-columns: 1fr; }
 }
 
-/* 외부 추천 카드(Tailwind 클래스로 만든 것)의 작은 글씨를 13px 이상으로 */
-.lib-ext [class*="text-[10px]"], .lib-ext [class*="text-[9px]"], .lib-ext .text-xs { font-size: 13px !important; }
+/* Discover 카드 (dashboard_data.js createCard) */
+.ext-card { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; min-width: 0; }
+.ext-thumb {
+    flex-shrink: 0; width: 96px; height: 72px; overflow: hidden;
+    background: radial-gradient(var(--line) 1px, transparent 1.2px) 0 0 / 5px 5px, #ebe6da;
+}
+.ext-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ext-body { flex: 1; min-width: 0; }
+.ext-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--mute); }
+.ext-source { font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.ext-title {
+    margin: 3px 0; font: 700 16px/1.45 'Noto Serif KR', 'AppleMyungjo', Georgia, serif; color: var(--ink);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.ext-card:hover .ext-title { color: var(--red); }
+.ext-reason { margin: 0; font-size: 13px; color: var(--red); }
+.ext-desc {
+    margin: 0; font-size: 13px; line-height: 1.55; color: #3a3832;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}

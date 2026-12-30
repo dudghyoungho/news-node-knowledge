@@ -68,7 +68,7 @@
 
     <div id="article-modal" class="modal-overlay" style="display: none;">
         <div class="modal-content">
-            <button class="close-btn" onclick="DashboardUI.closeModal()">×</button>
+            <button class="close-btn" onclick="DashboardUI.closeModal()" aria-label="{% if region == 'AU' %}Close{% else %}닫기{% endif %}">×</button>
             <div class="modal-header-section">
                 <img id="modal-thumb" src="" alt="" style="display:none; width:100%; height:200px; object-fit:cover; border-radius:8px; margin-bottom:15px;">
                 <div class="meta-row">
@@ -80,7 +80,7 @@
 
             <div id="bridge-section" class="bridge-container" style="display: none;">
                 <div id="bridge-slot-a" class="bridge-card origin-card" style="display:none;">
-                    <div class="bridge-label">⚡ 발단 (Origin)</div>
+                    <div class="bridge-label">Origin · {% if region == 'AU' %}where it began{% else %}발단{% endif %}</div>
                     <div class="bridge-content">
                         <div class="bridge-keywords" id="slot-a-keywords"></div>
                         <div class="bridge-title" id="slot-a-title"></div>
@@ -90,11 +90,11 @@
                 <div class="bridge-anchor">
                     <div class="anchor-line"></div>
                     <div class="anchor-dot"></div>
-                    <span>Current Reading</span>
+                    <span>{% if region == 'AU' %}This article{% else %}지금 기사{% endif %}</span>
                     <div class="anchor-line"></div>
                 </div>
                 <div id="bridge-slot-b" class="bridge-card verdict-card" style="display:none;">
-                    <div class="bridge-label">⚖️ 검증 (Verdict)</div>
+                    <div class="bridge-label">Verdict · {% if region == 'AU' %}another view{% else %}검증{% endif %}</div>
                     <div class="bridge-content">
                         <div class="bridge-keywords" id="slot-b-keywords"></div>
                         <div class="bridge-title" id="slot-b-title"></div>
@@ -107,7 +107,7 @@
                 <p id="modal-summary" class="summary-text"></p>
             </div>
             <div class="modal-footer">
-                <button id="btn-open-original" class="btn-primary">원문 전체 읽기 (Original Link)</button>
+                <button id="btn-open-original" class="btn-primary">{% if region == 'AU' %}Read the original ↗{% else %}원문 읽기 ↗{% endif %}</button>
             </div>
         </div>
     </div>

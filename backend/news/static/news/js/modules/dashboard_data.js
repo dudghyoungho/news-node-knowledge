@@ -82,7 +82,7 @@ window.DashboardData = {
                         Dom.el('div', 'date', art.date ? art.date.substring(5, 10) : 'Recent')
                     ]);
                     item.style.cursor = 'pointer';
-                    item.addEventListener('click', () => Dom.openArticle(art.url));
+                    item.addEventListener('click', () => DashboardUI.openModal(art.id, art.url));   // 상세 창(요약 + Bridge)
                     return item;
                 }));
 
@@ -154,7 +154,7 @@ window.DashboardData = {
             })
             .catch(err => {
                 const container = document.getElementById('external-list');
-                if (container) container.replaceChildren(this.notice('Failed to connect.', 'color:#e74c3c; text-align:center;'));
+                if (container) container.replaceChildren(this.notice('Failed to connect.', 'color: #A52A2A; font-size: 14px;'));
             });
     },
 
@@ -315,52 +315,36 @@ window.DashboardData = {
         element.style.display = 'block';
     },
 
-    // 7. [Common] 추천 카드 (My Taste / Discovery)
+    // 7. [Common] 추천 카드 (Discover). 모양은 search.css의 .ext-*
     createCard: function(item, type) {
-        // item 안에 article 객체가 있을 수도 있고, item 자체가 기사일 수도 있음
         const article = item.article || {};
-        const isVector = type === 'vector';
-        const similarity = item.similarity ? Math.round(item.similarity) : null;
-
-        // 우측 상단: 유사도(보라색 박스) 또는 날짜
-        const meta = isVector && similarity
-            ? Dom.el('span', 'flex items-center justify-center px-2 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-bold shadow-sm', `${similarity}% Match`)
-            : Dom.el('span', 'text-[10px] text-gray-400', item.date || '');
-
-        const body = Dom.el('div', 'flex-1 min-w-0 flex flex-col',
-            Dom.el('div', 'flex justify-between items-start', [
-                Dom.el('span', 'inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-gray-100 text-gray-600 border border-gray-200 self-start', item.source || 'WEB'),
-                meta
-            ]));
-        if (isVector) {
-            body.append(Dom.el('div', 'flex items-center gap-2 mb-2 mt-1', [
-                Dom.el('span', 'flex-shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide bg-red-50 text-red-700 border border-red-100', `🎯 ${item.reason_tag || 'RECOMMEND'}`),
-                Dom.el('span', 'text-[10px] text-gray-400 truncate leading-none pt-0.5', item.reason_desc || 'Relevant to your interests')
-            ]));
-        }
-        body.append(
-            Dom.el('h4', 'text-sm md:text-[15px] font-bold text-gray-900 leading-snug group-hover:text-red-800 transition line-clamp-2 mt-1 mb-1', item.title || article.title || 'No Title'),
-            Dom.el('p', 'text-xs text-gray-500 line-clamp-1 hidden md:block', Dom.plainText(item.summary || article.summary) || 'No description available.')
-        );
-
-        const card = Dom.el('div', 'group relative flex gap-4 p-3 bg-white border border-gray-200 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.08)] hover:border-gray-300 transition-all cursor-pointer rounded-lg mb-3', [
-            Dom.el('div', 'w-20 h-20 md:w-24 md:h-24 flex-shrink-0 bg-gray-100 rounded-md overflow-hidden border border-gray-100 relative', this.createThumbnail(item.thumbnail || article.thumbnail)),
-            body
+        const body = Dom.el('div', 'ext-body', [
+            Dom.el('div', 'ext-meta', [
+                Dom.el('span', 'ext-source', item.source || 'WEB'),
+                Dom.el('span', '', item.date || '')
+            ]),
+            Dom.el('h4', 'ext-title', item.title || article.title || 'No Title')
         ]);
+        if (type === 'vector' && item.reason_desc) body.append(Dom.el('p', 'ext-reason', item.reason_desc));
+        const summary = Dom.plainText(item.summary || article.summary);
+        if (summary) body.append(Dom.el('p', 'ext-desc', summary));
+
+        const card = Dom.el('div', 'ext-card', [this.createThumbnail(item.thumbnail || article.thumbnail), body]);
         card.addEventListener('click', () => Dom.openArticle(item.url || article.url));
         return card;
     },
 
-    // 썸네일. 주소가 없거나 이미지를 불러오지 못하면 신문 아이콘
+    // 썸네일. 주소가 없거나 이미지를 불러오지 못하면 빈 칸(망점)
     createThumbnail: function(url) {
-        const placeholder = () => Dom.el('div', 'w-full h-full flex items-center justify-center bg-gray-100 text-gray-300 text-xl', '📰');
+        const box = Dom.el('div', 'ext-thumb');
         const src = Dom.webUrl(url);
-        if (!src) return placeholder();
-        const img = Dom.el('img', 'w-full h-full object-cover transition duration-500 group-hover:scale-105');
+        if (!src) return box;
+        const img = Dom.el('img', '');
         img.alt = '';
-        img.addEventListener('error', () => img.replaceWith(placeholder()), { once: true });
+        img.addEventListener('error', () => img.remove(), { once: true });
         img.src = src;
-        return img;
+        box.append(img);
+        return box;
     },
         
     renderVectorRecs: function(items) {
@@ -384,7 +368,7 @@ window.DashboardData = {
             keywordContainer.replaceChildren(...keywords.map(k => Dom.el('span', 'keyword-tag', `#${k.trim()}`)));
         }
         if (items.length === 0) {
-            container.replaceChildren(this.notice(this.textPack.noExternal, 'padding:20px; color:#636e72; text-align:center;'));
+            container.replaceChildren(this.notice(this.textPack.noExternal, 'padding: 12px 0; color: #6f695d; font-size: 14px;'));
             return;
         }
         container.replaceChildren(...items.map(item => this.createCard(item, 'search')));

@@ -104,8 +104,8 @@ window.DashboardUI = {
         // 로딩 텍스트 설정
         const titleEl = document.getElementById('modal-title');
         const summaryEl = document.getElementById('modal-summary');
-        if(titleEl) titleEl.innerText = "Loading Context...";
-        if(summaryEl) summaryEl.innerText = "Analyzing content structure...";
+        if(titleEl) titleEl.innerText = "…";
+        if(summaryEl) summaryEl.innerText = "";
 
         document.getElementById('modal-date').innerText = "";
         const badge = document.getElementById('modal-category');
