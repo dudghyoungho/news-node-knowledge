@@ -10,6 +10,11 @@
 # 분석 기사 비율이 높은 피드를 앞에 둔다. 피드 하나가 상한을 다 쓰지 않도록 rss_tasks.PER_FEED_MAX가 있다.
 # 운영 DB 측정(2026-12-15, INSIGHT·OPINION·TUTORIAL 비율): 구글 뉴스 경유 60~90%, The Conversation 71%,
 # GeekNews 42%, 매경 22%, 전자신문 15%, ABC·SBS AU 8~9%, 스포츠동아·SBS 생활 4%.
+#
+# 미국은 구글 뉴스 검색을 쓰지 않는다 (2026-12-30 비교, docs/note.md 43절).
+#  - 구글 피드에는 "개인용 피드 리더에서 비상업적으로만" 쓰라는 조건이 있고, 결과가 같은 언론사로 모인다.
+#  - 약관에서 자동 수집이나 AI 활용을 금지한 Slate·MIT Tech Review·TechCrunch는 넣지 않는다.
+#  - The Conversation·KFF 말고는 이용 조건을 확인하지 못했다. 매일 수집을 켜기 전에 확인한다.
 
 from .models import Article
 
@@ -48,6 +53,72 @@ RSS_FEEDS = [
         'url': 'https://theconversation.com/au/technology/articles.atom',
         'region': Article.Region.AU,
         'category_base': 'Technology'
+    },
+
+    # ==============================================================================
+    # 미국 분석·해설 (2026-12-30, 언론사가 직접 주는 RSS)
+    # ==============================================================================
+    {
+        # CC BY-ND: 출처와 링크를 달아 앞부분을 소개할 수 있다. 분석 비율 74%(표본 35개)
+        'name': 'The Conversation US (Biz)',
+        'url': 'https://theconversation.com/us/business/articles.atom',
+        'region': Article.Region.US,
+        'category_base': 'Economy'
+    },
+    {
+        'name': 'The Conversation US (Tech)',
+        'url': 'https://theconversation.com/us/technology/articles.atom',
+        'region': Article.Region.US,
+        'category_base': 'Technology'
+    },
+    {
+        'name': 'The Conversation US (Politics)',
+        'url': 'https://theconversation.com/us/politics/articles.atom',
+        'region': Article.Region.US,
+        'category_base': 'Politics'
+    },
+    {
+        'name': 'The Conversation US (Health)',
+        'url': 'https://theconversation.com/us/health/articles.atom',
+        'region': Article.Region.US,
+        'category_base': 'Health'
+    },
+    {
+        'name': 'The Conversation US (Environment)',
+        'url': 'https://theconversation.com/us/environment/articles.atom',
+        'region': Article.Region.US,
+        'category_base': 'Science'
+    },
+    {
+        'name': 'Fortune',
+        'url': 'https://fortune.com/feed/',
+        'region': Article.Region.US,
+        'category_base': 'Economy'
+    },
+    {
+        'name': 'Vox',
+        'url': 'https://www.vox.com/rss/index.xml',
+        'region': Article.Region.US,
+        'category_base': 'General'
+    },
+    {
+        # 전체 피드(/feed/rss)는 제품 구매 안내가 많아 Business만 받는다
+        'name': 'Wired Business',
+        'url': 'https://www.wired.com/feed/category/business/latest/rss',
+        'region': Article.Region.US,
+        'category_base': 'Technology'
+    },
+    {
+        'name': 'Quanta Magazine',
+        'url': 'https://www.quantamagazine.org/feed/',
+        'region': Article.Region.US,
+        'category_base': 'Science'
+    },
+    {
+        'name': 'CS Monitor',
+        'url': 'https://rss.csmonitor.com/feeds/all',
+        'region': Article.Region.US,
+        'category_base': 'General'
     },
 
     # ==============================================================================
@@ -135,6 +206,47 @@ RSS_FEEDS = [
     },
 
     # ==============================================================================
+    # 미국 전문지·종합지 (사실 보도 위주)
+    # ==============================================================================
+    {
+        'name': 'Ars Technica',
+        'url': 'https://feeds.arstechnica.com/arstechnica/index',
+        'region': Article.Region.US,
+        'category_base': 'Technology'
+    },
+    {
+        'name': 'The Verge',
+        'url': 'https://www.theverge.com/rss/index.xml',
+        'region': Article.Region.US,
+        'category_base': 'Technology'
+    },
+    {
+        'name': 'CNBC Top News',
+        'url': 'https://www.cnbc.com/id/100003114/device/rss/rss.html',
+        'region': Article.Region.US,
+        'category_base': 'Economy'
+    },
+    {
+        'name': 'NPR Business',
+        'url': 'https://feeds.npr.org/1006/rss.xml',
+        'region': Article.Region.US,
+        'category_base': 'Economy'
+    },
+    {
+        # CC BY-NC-ND, RSS로 가져다 싣는 것을 허용
+        'name': 'KFF Health News',
+        'url': 'https://kffhealthnews.org/feed/',
+        'region': Article.Region.US,
+        'category_base': 'Health'
+    },
+    {
+        'name': 'NPR News',
+        'url': 'https://feeds.npr.org/1001/rss.xml',
+        'region': Article.Region.US,
+        'category_base': 'General'
+    },
+
+    # ==============================================================================
     # 종합지 (기본 관심사, 사실 보도 위주)
     # ==============================================================================
     {
@@ -183,3 +295,8 @@ RSS_FEEDS = [
 #  - SBS 생활·문화: 제목의 44%가 [포토]·[영상], 절반이 500자 미만 (방침 1)
 #  - 시험 후 넣지 않음: 경향신문 전체(방침 2, 속보 다수), SMH·The Age 최신·ABC Business(속보 위주),
 #    한국경제·InnovationAus·RBA(403), 조선일보·카카오·네이버 D2·당근·ACS(본문 추출 실패), Crikey(기사 0개)
+#
+# 시험 후 넣지 않은 미국 피드 (2026-12-30)
+#  - Slate·MIT Tech Review·TechCrunch: 약관에서 자동 수집이나 AI 활용을 금지
+#  - ProPublica: 자동으로 옮겨 싣는 것을 금지(CC BY-NC-ND), NYT: 본문 추출 실패, AP·Politico·Axios·The Hill: 403
+#  - Business Insider·CBS·ABC News·Time·Quartz·IEEE Spectrum: 속보나 홍보성 글이 많고 분석이 적음 (방침 1)

@@ -160,7 +160,7 @@ class ArticleAdmin(admin.ModelAdmin):
     # 유틸리티
     # -----------------------------------------------------
     def region_flag(self, obj):
-        flags = {'KR': '🇰🇷', 'AU': '🇦🇺'}
+        flags = {'KR': '🇰🇷', 'AU': '🇦🇺', 'US': '🇺🇸'}
         return flags.get(obj.region, obj.region)
     region_flag.short_description = "Region"
 

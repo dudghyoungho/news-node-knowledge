@@ -1,6 +1,8 @@
 import spacy
 import logging
 
+from .regions import is_english
+
 logger = logging.getLogger(__name__)
 
 # =========================================================
@@ -98,7 +100,7 @@ def extract_entities(text, region='KR'):
     if not text: 
         return {}
     
-    nlp = nlp_en if region == 'AU' else nlp_ko
+    nlp = nlp_en if is_english(region) else nlp_ko
     if not nlp:
         return {}
 
@@ -109,7 +111,7 @@ def extract_entities(text, region='KR'):
     
     # [수정 2] 언어별 NER 라벨 매핑 딕셔너리
     # 한국어 모델은 PS, OG, LC를 뱉어내므로, 이를 영어와 동일하게 맞춰줍니다.
-    if region == 'KR':
+    if not is_english(region):
         target_labels = ['PS', 'OG', 'LC'] 
         label_map = {'PS': 'PERSON', 'OG': 'ORG', 'LC': 'GPE'}
     else:
@@ -120,7 +122,7 @@ def extract_entities(text, region='KR'):
         if ent.label_ in target_labels:
             # 형태소 분석기 특성상 붙어 나오는 불필요한 공백 제거
             clean_text = ent.text.strip()
-            if region == 'KR':
+            if not is_english(region):
                 clean_text = strip_korean_particle(clean_text, _last_tag(ent))
             
             # [노이즈 제거 필터]

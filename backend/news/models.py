@@ -43,6 +43,7 @@ class Article(models.Model):
     class Region(models.TextChoices):
         KR = 'KR', 'South Korea'
         AU = 'AU', 'Australia'
+        US = 'US', 'United States'   # 수집만 한다. 화면과 확장은 아직 KR·AU만 고를 수 있다 (2026-12-30)
     
     class Source(models.TextChoices):
         USER_SAVED = 'USER', '사용자 직접 저장'

@@ -2534,3 +2534,53 @@ class TodayPageTests(TestCase):
         self.assertEqual(re.findall(r'(?:src|href)="(https?://[^"]+)"', landing),          # 밖으로 나가는 주소는 웹스토어 하나
                          ["https://chromewebstore.google.com/detail/news-node-knowledge-ai-ne/onfldbkpmmcaepamcdfbkehekmpbmonj"])
         self.assertIn('href="/api/news/privacy/"', landing)
+
+
+# ---------------------------------------------------------------------------
+# [버-13] 풀 수 없는 압축을 요청하면 본문이 0개가 된다
+# ---------------------------------------------------------------------------
+class CrawlerEncodingTests(SimpleTestCase):
+    def test_only_asks_for_compression_it_can_decode(self):
+        """br을 요청하면서 brotli 패키지가 없어 TechCrunch·Vox 등의 본문이 비어 있었다"""
+        from urllib3.util.request import ACCEPT_ENCODING
+        from .crawler import get_headers
+
+        asked = {e.strip() for e in get_headers()["Accept-Encoding"].split(",")}
+        self.assertLessEqual(asked, {e.strip() for e in ACCEPT_ENCODING.split(",")})
+
+
+# ---------------------------------------------------------------------------
+# 미국 기사: 구글 뉴스 검색 대신 언론사가 직접 주는 RSS로 받는다
+# ---------------------------------------------------------------------------
+class UnitedStatesFeedTests(SimpleTestCase):
+    def us_feeds(self):
+        from .rss_config import RSS_FEEDS
+        return [f for f in RSS_FEEDS if f["region"] == "US"]
+
+    def test_us_articles_come_straight_from_publishers(self):
+        feeds = self.us_feeds()
+        self.assertGreaterEqual(len(feeds), 10)
+        self.assertFalse([f["name"] for f in feeds if "news.google.com" in f["url"]])
+
+    def test_publishers_that_forbid_collecting_are_left_out(self):
+        # 약관에서 자동 수집이나 AI 활용을 금지한 곳 (2026-12-30 확인)
+        banned = ("slate.com", "technologyreview.com", "techcrunch.com")
+        self.assertFalse([f["name"] for f in self.us_feeds() if any(b in f["url"] for b in banned)])
+
+    def test_every_feed_has_a_known_region_and_its_own_address(self):
+        from .rss_config import RSS_FEEDS
+        self.assertLessEqual({f["region"] for f in RSS_FEEDS}, set(Article.Region.values))
+        self.assertEqual(len({f["url"] for f in RSS_FEEDS}), len(RSS_FEEDS))
+
+    def test_us_articles_are_classified_in_english(self):
+        from . import ai_service
+        answer = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"type": "INSIGHT"}'))])
+        with mock.patch.object(ai_service, "_chat", return_value=answer) as chat:
+            result = ai_service.classify_news("The Fed raised rates again.", region="US")
+        self.assertIn("news classification expert", chat.call_args.kwargs["messages"][0]["content"])
+        self.assertEqual(result["category"], "General")
+
+    def test_us_articles_use_the_english_entity_model(self):
+        from .nlp_utils import extract_entities
+        found = extract_entities("Barack Obama visited Chicago with Microsoft executives.", region="US")
+        self.assertIn("Barack Obama", found.get("PERSON", []))

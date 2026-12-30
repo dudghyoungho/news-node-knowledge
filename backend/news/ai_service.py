@@ -6,6 +6,8 @@ import json
 import logging
 from openai import OpenAI
 
+from .regions import is_english
+
 logger = logging.getLogger(__name__)
 
 # 전역 클라이언트 사용 (settings의 키 사용)
@@ -122,8 +124,8 @@ def classify_news(text, region='KR'):
     try:
         short_text = text[:1500] # 분석 정확도를 위해 텍스트 길이 약간 늘림
 
-        if region == 'AU':
-            # [AU] 호주 모드 (영어)
+        if is_english(region):
+            # [US/AU] 영어 모드
             categories = [
                 "Politics/Election", "Policy/Admin", 
                 "Economy/Finance", "Real Estate", "Stock/Investment", "Business",
@@ -185,7 +187,7 @@ def classify_news(text, region='KR'):
         result_json = json.loads(completion.choices[0].message.content)
         
         # 안전장치 (Key가 없을 경우 대비)
-        category = result_json.get("category", "General" if region == 'AU' else "일반")
+        category = result_json.get("category", "General" if is_english(region) else "일반")
         article_type = result_json.get("type", "FACT")
 
         return {"category": category, "type": article_type}
@@ -194,7 +196,7 @@ def classify_news(text, region='KR'):
         logger.exception("카테고리/타입 분류 실패")
         # 실패 시 기본값 반환
         return {
-            "category": "General" if region == 'AU' else "일반",
+            "category": "General" if is_english(region) else "일반",
             "type": "FACT"
         }
 
