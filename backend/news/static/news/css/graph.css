@@ -36,7 +36,7 @@ body.dark-theme {
 }
 /* 넓은 화면에서는 대시보드 오른쪽 패널을 피해 빈 곳 가운데에 (graph.js overlays()와 같은 폭) */
 @media (min-width: 901px) {
-    #empty-message { left: calc((100% - min(380px, 30%)) / 2); }
+    #empty-message { left: 50%; }
 }
 
 /* ---------- 아래쪽 조작 막대 ---------- */

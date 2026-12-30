@@ -164,7 +164,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const PAD = 40;
     function overlays(W) {
         if (W <= 640) return { top: 250, bottom: window.innerHeight * 0.35, left: 0, right: 0 };   // graph.css 좁은 화면
-        return { top: 80, bottom: 110, left: 0, right: W > 900 ? Math.min(380, W * 0.3) : 0 };
+        return { top: 80, bottom: 110, left: 0, right: 0 };
     }
     function fit(ms = 600) {
         const box = Graph.getGraphBbox();

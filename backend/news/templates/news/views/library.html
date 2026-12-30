@@ -1,0 +1,38 @@
+<div id="view-library" class="view-section lib" style="display: none;">
+    <div class="lib-page">
+        <header class="lib-head">
+            <h2>Library</h2>
+            <span id="user-persona" class="lib-persona"></span>
+        </header>
+
+        <form id="search-form" class="search-form" role="search">
+            <input type="search" id="search-input" class="search-input" maxlength="100" autocomplete="off"
+                   aria-label="{% if region == 'AU' %}Search terms{% else %}검색어{% endif %}"
+                   placeholder="{% if region == 'AU' %}Search articles you saved or read{% else %}저장하거나 읽은 기사에서 찾기{% endif %}">
+            <button type="submit" class="search-submit">{% if region == 'AU' %}Search{% else %}검색{% endif %}</button>
+        </form>
+        <p id="search-status" class="search-status" role="status"></p>
+        <div id="search-results"></div>
+
+        <div class="lib-cols">
+            <section>
+                <h3>Recent</h3>
+                <div id="recent-news-list" class="lib-list"></div>
+            </section>
+            <section>
+                <h3>Week</h3>
+                <div class="lib-chart"><canvas id="weeklyChart"></canvas></div>
+            </section>
+            <section>
+                <h3>Topics</h3>
+                <div class="lib-chart"><canvas id="categoryChart"></canvas></div>
+            </section>
+        </div>
+
+        <section class="lib-discover">
+            <h3>Discover</h3>
+            <div id="discovery-keywords" class="lib-tags"></div>
+            <div id="external-list" class="lib-ext"></div>
+        </section>
+    </div>
+</div>

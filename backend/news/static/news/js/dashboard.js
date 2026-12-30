@@ -13,8 +13,8 @@ document.addEventListener("DOMContentLoaded", function() {
     // [Chart.js Config] 
     // Knowledge 탭은 여전히 Dark Mode이므로, 차트 기본값은 밝은 색(Dark Theme용)으로 유지
     if (typeof Chart !== 'undefined') {
-        Chart.defaults.color = '#e0e6ed'; 
-        Chart.defaults.borderColor = 'rgba(255, 255, 255, 0.08)'; 
+        Chart.defaults.color = '#1A1A1A';
+        Chart.defaults.borderColor = '#cfc8b8';
         // 한글/영문 폰트 가독성 최적화
         Chart.defaults.font.family = "'Work Sans', 'Apple SD Gothic Neo', sans-serif";
     }

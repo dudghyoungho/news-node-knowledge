@@ -32,7 +32,7 @@ window.DashboardSearch = {
             e.preventDefault();
             this.run(this.input.value);
         });
-        const tab = document.querySelector('.menu-item[data-target="view-search"]');
+        const tab = document.querySelector('.menu-item[data-target="view-library"]');
         if (tab) tab.addEventListener('click', () => this.input.focus());
     },
 

@@ -51,10 +51,10 @@ window.DashboardUI = {
                 }
 
                 // (3) 탭 전환 실행
-                const targetId = item.getAttribute('data-target'); // 예: view-knowledge, view-librarian
+                const targetId = item.getAttribute('data-target'); // 예: view-library, view-knowledge
                 this.switchTab(targetId, () => {
                     // Librarian 탭 최초 진입 시 데이터 로딩 콜백 실행
-                    if (targetId === 'view-librarian' && !isLibrarianLoaded) {
+                    if (targetId === 'view-library' && !isLibrarianLoaded) {   // 새 주제(외부 추천)는 Library에 처음 들어올 때
                         if (loadLibrarianCallback) loadLibrarianCallback();
                         isLibrarianLoaded = true;
                     }

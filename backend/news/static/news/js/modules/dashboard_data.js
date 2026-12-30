@@ -11,7 +11,6 @@ window.DashboardData = {
         
         this.loadStatsData();      // 통계 차트
         this.loadRecentNews();     // 최근 기사 (사이드바 + Bridge)
-        this.loadLibrarianData();  // [중요] 이 함수가 없어서 에러가 났던 것임 (Time Capsule 등)
     },
 
     // 기사가 없을 때의 안내
@@ -65,7 +64,7 @@ window.DashboardData = {
                 
                 // [CASE A] 최근 기사가 없는 경우
                 if (articles.length === 0) {
-                    container.replaceChildren(this.notice('No recent reading history.', 'padding: 20px 0; text-align: center; color: #636e72; font-size: 12px;'));
+                    container.replaceChildren(this.notice('No recent reading history.', 'padding: 20px 0; color: #6f695d; font-size: 14px;'));
                     
                     // Bridge 섹션 (신문 디자인 내부)
                     if (bridgeLoading) {
@@ -101,8 +100,8 @@ window.DashboardData = {
     // 4. Librarian 데이터 로드 (Time Capsule + Recommendations)
     // 4. Librarian 데이터 로드 (Time Capsule) - [제목 undefined 수정 & 디자인 개선]
     loadLibrarianData: function() {
-        // (1) Time Capsule
-        fetch(`/api/news/rag/review/?region=${this.region}`)
+        // (1) Time Capsule: 칸이 있는 화면에서만 부른다 (복습은 Today의 Remind가 맡는다)
+        if (document.getElementById('review-card')) fetch(`/api/news/rag/review/?region=${this.region}`)
             .then(res => res.json())
             .then(data => {
                 const container = document.getElementById('review-card');
@@ -402,9 +401,9 @@ window.DashboardData = {
                 datasets: [{
                     label: 'Articles',
                     data: data.map(d => d.count),
-                    backgroundColor: '#74b9ff',
-                    hoverBackgroundColor: '#a29bfe',
-                    borderRadius: 4,
+                    backgroundColor: '#1A1A1A',
+                    hoverBackgroundColor: '#A52A2A',
+                    borderRadius: 0,
                     barThickness: 15
                 }]
             },
@@ -412,7 +411,7 @@ window.DashboardData = {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
-                scales: { y: { display: false }, x: { grid: { display: false }, ticks: { font: { size: 10 } } } }
+                scales: { y: { display: false }, x: { grid: { display: false }, ticks: { font: { size: 13 } } } }
             }
         });
     },
@@ -426,16 +425,16 @@ window.DashboardData = {
                 labels: data.map(c => c.category || 'General'),
                 datasets: [{
                     data: data.map(c => c.count),
-                    backgroundColor: ['#ff7675', '#74b9ff', '#55efc4', '#a29bfe', '#fab1a0', '#ffeaa7', '#00cec9', '#fd79a8', '#6c5ce7', '#b2bec3'],
-                    borderWidth: 0,
+                    backgroundColor: ['#1A1A1A', '#A52A2A', '#6f695d', '#b9b1a0', '#3d3a35', '#c98a8a', '#8a8478', '#57524a', '#d9d3c5', '#7a2020'],
+                    borderColor: '#F4F1EA', borderWidth: 2,
                     hoverOffset: 10
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: { legend: { position: 'right', labels: { boxWidth: 8, padding: 10, font: { size: 11 }, color: '#e0e6ed' } } },
-                cutout: '75%'
+                plugins: { legend: { position: 'right', labels: { boxWidth: 10, padding: 8, font: { size: 13 }, color: '#1A1A1A' } } },
+                cutout: '65%'
             }
         });
     }

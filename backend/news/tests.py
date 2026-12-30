@@ -1962,10 +1962,14 @@ class SearchPageTests(TestCase):
         user = get_user_model().objects.create_user("search_page")
         browser = APIClient()
         browser.force_login(user)
-        for region, label in (("KR", "서재 검색"), ("AU", "Library Search")):
+        for region, label in (("KR", "저장하거나 읽은 기사에서 찾기"), ("AU", "Search articles you saved or read")):
             html = browser.get(f"/api/news/dashboard/?region={region}").content.decode()
-            self.assertIn('id="view-search"', html)
+            self.assertIn('id="view-library"', html)
+            self.assertIn('id="search-form"', html)
             self.assertIn(label, html)
+            # 메뉴는 Today · Library · Graph 세 개
+            self.assertEqual(re.findall(r'class="menu-item[^"]*" data-target="([^"]+)"', html),
+                             ["view-today", "view-library", "view-knowledge"])
 
 
 @override_settings(STORAGES=PLAIN_STATIC)
