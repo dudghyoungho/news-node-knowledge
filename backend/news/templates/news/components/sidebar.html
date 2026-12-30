@@ -11,6 +11,9 @@
         <div class="menu-item" data-target="view-search">
             {% if region == 'AU' %}Library Search{% else %}서재 검색{% endif %}
         </div>
+        <a class="menu-item" href="{% url 'space_view' %}?region={{ region }}">
+            {% if region == 'AU' %}Space{% else %}공간{% endif %}
+        </a>
     </div>
 
     <div class="sidebar-footer">

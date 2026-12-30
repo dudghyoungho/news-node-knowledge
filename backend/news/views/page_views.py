@@ -15,6 +15,14 @@ User = get_user_model()
 def graph_page(request):
     return render(request, 'news/graph.html')
 
+def space_page(request):
+    """활자 전광판 공간. 서버는 화면 틀만 주고, 데이터는 그래프 API(/graph/data/)를 그대로 쓴다."""
+    if not request.user.is_authenticated:
+        return redirect('/')
+    region = 'AU' if request.GET.get('region') == 'AU' else 'KR'
+    return render(request, 'news/space.html', {'region': region})
+
+
 def _start_session(request, user, region):
     """user로 세션 로그인하고, 주소에 비밀 값이 없는 대시보드 주소로 다시 보낸다."""
     if request.user.is_authenticated and request.user != user:

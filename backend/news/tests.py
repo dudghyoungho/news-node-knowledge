@@ -2345,3 +2345,54 @@ class SummaryFailureTests(TestCase):
         r, body = self.summarize(return_value=gpt_chunks("", "첫째 줄\n", "둘째 줄", None))
         self.assertEqual((r.status_code, body), (200, "첫째 줄\n둘째 줄"))
         self.assertEqual(self.stored().summary, body)
+
+
+# ---------------------------------------------------------------------------
+# 공간 화면(활자 전광판 3D). 서버는 화면 틀만 주고, 데이터는 그래프 API를 그대로 쓴다.
+# ---------------------------------------------------------------------------
+@override_settings(STORAGES=PLAIN_STATIC)
+class SpacePageTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("space_user")
+
+    def test_anonymous_goes_to_landing(self):
+        res = Client().get("/api/news/space/")
+        self.assertEqual((res.status_code, res["Location"]), (302, "/"))
+
+    def test_page_loads_only_our_own_files(self):
+        client = Client()
+        client.force_login(self.user)
+        html = client.get("/api/news/space/").content.decode()
+        self.assertIn("news/vendor/three-0.188.0/three.module.min.js", html)
+        self.assertIn("news/js/space.js", html)
+        self.assertNotIn("https://", html)          # CDN·외부 글꼴을 부르지 않는다
+        self.assertIn('lang="ko"', html)
+
+    def test_region_changes_the_language_and_bad_values_fall_back(self):
+        client = Client()
+        client.force_login(self.user)
+        self.assertIn("Billboard space", client.get("/api/news/space/?region=AU").content.decode())
+        html = client.get('/api/news/space/?region="><script>').content.decode()
+        self.assertIn('data-region="KR"', html)
+        self.assertNotIn("<script>", html.split("</aside>")[0])
+
+    def test_dashboard_links_to_the_space(self):
+        client = Client()
+        client.force_login(self.user)
+        self.assertIn('href="/api/news/space/?region=AU"', client.get("/api/news/dashboard/?region=AU").content.decode())
+
+
+class SpaceScriptTests(SimpleTestCase):
+    STATIC = Path(__file__).resolve().parent / "static/news"
+
+    def test_three_core_keeps_the_name_the_module_imports(self):
+        module = (self.STATIC / "vendor/three-0.188.0/three.module.min.js").read_text(encoding="utf-8")
+        self.assertIn('from"./three.core.js"', module)
+        self.assertTrue((self.STATIC / "vendor/three-0.188.0/three.core.js").exists())
+
+    def test_script_uses_the_graph_api_and_no_outside_address(self):
+        js = (self.STATIC / "js/space.js").read_text(encoding="utf-8")
+        self.assertIn("/api/news/graph/data/", js)
+        self.assertNotIn("https://", js)
+        self.assertNotIn("TextureLoader", js)        # 기사 사진을 3D 안에 넣지 않는다

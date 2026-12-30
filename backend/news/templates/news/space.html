@@ -1,0 +1,39 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="{% if region == 'AU' %}en{% else %}ko{% endif %}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <title>NODE-NEWS</title>
+    <link rel="stylesheet" href="{% static 'news/css/space.css' %}">
+    <link rel="shortcut icon" type="image/x-icon" href="{% static 'news/favicon.ico' %}">
+</head>
+<body data-region="{{ region }}" data-three="{% static 'news/vendor/three-0.188.0/three.module.min.js' %}">
+    <canvas id="gl" aria-label="{% if region == 'AU' %}Billboard space{% else %}전광판 공간{% endif %}"></canvas>
+    <a class="brand" href="{% url 'dashboard' %}?region={{ region }}">NODE-NEWS</a>
+
+    <div class="load" role="status" aria-label="{% if region == 'AU' %}Loading{% else %}불러오는 중{% endif %}"><h1>NODE-NEWS</h1><div class="bar"><i></i></div></div>
+
+    <div class="note" id="note-empty" hidden>
+        {% if region == 'AU' %}<h2>Nothing here yet</h2><p>Summarize and save an article, and a billboard goes up.</p>
+        {% else %}<h2>아직 비어 있어요</h2><p>기사를 요약해 저장하면 전광판이 세워집니다.</p>{% endif %}
+    </div>
+    <div class="note" id="note-login" hidden>
+        {% if region == 'AU' %}<h2>Could not load your articles</h2><p><a href="/">Sign in again</a></p>
+        {% else %}<h2>기사를 불러오지 못했습니다</h2><p><a href="/">다시 로그인하기</a></p>{% endif %}
+    </div>
+
+    <aside class="sheet" aria-label="{% if region == 'AU' %}Article{% else %}기사 읽기{% endif %}" aria-hidden="true">
+        <button class="x" aria-label="{% if region == 'AU' %}Close{% else %}닫기{% endif %}">×</button>
+        <div class="ph"><img id="r-img" alt=""></div>
+        <h3 id="r-title"></h3><p class="meta" id="r-meta"></p>
+        <ol class="sum" id="r-sum"></ol>
+        <a id="r-link" target="_blank" rel="noopener noreferrer">{% if region == 'AU' %}Original ↗{% else %}원문 ↗{% endif %}</a>
+    </aside>
+    <pre class="hud" hidden></pre>
+
+    <script src="{% static 'news/js/modules/dom.js' %}"></script>
+    <script type="module" src="{% static 'news/js/space.js' %}"></script>
+</body>
+</html>

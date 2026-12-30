@@ -65,6 +65,11 @@ a:hover { text-decoration: underline; color: #fff; }
     border-left: 3px solid transparent;
 }
 
+a.menu-item {
+    display: block;
+    text-decoration: none;
+}
+
 .menu-item:hover {
     color: #fff;
     background: rgba(255, 255, 255, 0.05);

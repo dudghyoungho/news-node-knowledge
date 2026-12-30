@@ -31,7 +31,7 @@ window.DashboardUI = {
 
     // 3. 사이드바 탭 전환 (핵심 로직)
     initSidebarNavigation: function(loadLibrarianCallback) {
-        const menuItems = document.querySelectorAll('.menu-item');
+        const menuItems = document.querySelectorAll('.menu-item[data-target]');   // 다른 화면으로 가는 링크(공간)는 탭이 아니다
         const sidebar = document.querySelector('.sidebar');
         const overlay = document.getElementById('mobile-overlay');
         

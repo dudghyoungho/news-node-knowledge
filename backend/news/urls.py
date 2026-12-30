@@ -45,6 +45,7 @@ urlpatterns = [
     # 5. HTML 페이지 렌더링 (page_views)
     path('dashboard/', page_views.dashboard_page, name='dashboard'),
     path('graph/', page_views.graph_page, name='graph_view'),
+    path('space/', page_views.space_page, name='space_view'),
     path('privacy/', page_views.privacy_policy, name='privacy_policy'),
 
     # 6. 로그 관련 (log_views)

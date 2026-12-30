@@ -23,3 +23,21 @@ sha256:
     912111098ea99503a6f4967361d2bbdc9dbf58cf9c678c8e27e5b02d1a07f0c1  d3-7.9.2.min.js
     dd7ed6871d5d715c1bf3d06281a652c9c77e613f445f31a48778e6ec07f46173  force-graph-1.52.1.min.js
     176e894661aa9cdc9a5cba6c720044cbbf7b8bd80d1c9a142a7c24b1b6c50d15  tailwind-play-3.4.17.js
+
+## three.js 0.188.0 (`three-0.188.0/`, 공간 화면 전용)
+
+| 파일 | 원본 | 라이선스 |
+|---|---|---|
+| `three.module.min.js` | https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js | MIT |
+| `three.core.js` | https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.core.min.js | MIT |
+
+- 두 파일 모두 마지막 줄 `//# sourceMappingURL=…`만 지웠다(위와 같은 이유).
+- `three.module.min.js`가 `./three.core.js`를 불러오므로 core 파일은 그 이름으로 두었다. 이름을 바꾸면 화면이 뜨지 않는다.
+- 공간 화면(`/api/news/space/`)을 열 때만 받는다. 압축하면 둘이 합쳐 약 200KB.
+
+원본 sha256(줄을 지우기 전):
+    1d4bf918cd8d09f37662715827004fa131e6c32b8366904be726bfa5e60aa488  three.module.min.js
+    4c673279324ad66fa90b465758a20ff7b5741dfd5a5dc0236cdd5e21481f179f  three.core.min.js
+지금 파일 sha256:
+    68d94bd18ff27b055d4c6cc9c8aead64785c19ef214910cb4f0a0274af5d9e9b  three.module.min.js
+    dfd7f787b70959ade95cd5c40197e5a3506e01bfb0727ca60b7f206d1a286302  three.core.js

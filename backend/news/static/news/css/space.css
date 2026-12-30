@@ -1,0 +1,39 @@
+/* space.css - 활자 전광판 공간. 색은 종이 바탕·먹색·빨강 세 가지만 쓴다. */
+:root{--paper:#F4F1EA;--ink:#1A1A1A;--red:#A52A2A;--mute:#6f695d;--line:#cfc8b8;
+  --serif:"Noto Serif KR","AppleMyungjo","Nanum Myeongjo",serif;--sans:-apple-system,"Apple SD Gothic Neo","Pretendard","Noto Sans KR",sans-serif}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+button:focus-visible,a:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas#gl.drag{cursor:grabbing}
+
+.brand{position:fixed;left:20px;top:14px;font:900 22px "Playfair Display",Georgia,serif;letter-spacing:.01em;color:var(--ink);text-decoration:none}
+
+/* 로딩 */
+.load{position:fixed;inset:0;background:var(--paper);display:grid;place-content:center;justify-items:center;gap:18px;transition:opacity .5s;z-index:5}
+.load h1{font:900 clamp(40px,9vw,72px)/1.1 "Playfair Display",Georgia,serif;letter-spacing:.01em}
+.bar{width:min(320px,70vw);height:4px;background:var(--line)}
+.bar i{display:block;height:100%;width:0;background:var(--ink);transition:width .2s}
+.load.off{opacity:0;pointer-events:none}
+
+/* 읽기 창 (today.html과 같은 모양) */
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:var(--paper);transform:translateX(102%);transition:transform .3s;padding:20px 24px 28px;overflow:auto;box-shadow:-12px 0 30px -12px rgba(0,0,0,.3);z-index:3}
+body.reading .sheet{transform:none}
+.sheet .x{font-size:26px;line-height:1;float:right;margin-bottom:8px;width:36px;height:36px}
+.ph{clear:both;aspect-ratio:16/10;overflow:hidden;background:radial-gradient(circle at 1px 1px,#b9b2a2 1px,transparent 1.6px) 0 0/7px 7px #d9d3c5}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.sheet h3{font:700 22px/1.36 var(--serif);letter-spacing:-.01em;margin-top:14px;word-break:keep-all}
+.meta{font-size:13px;color:var(--mute);margin-top:6px}
+.sum{list-style:none;padding:10px 0 0;margin:16px 0 20px;border-top:1px solid var(--ink)}
+.sum li{font:500 16px/1.6 var(--serif);padding:6px 0;word-break:keep-all}
+.sheet a{color:var(--ink);font-size:14px}
+.hud{position:fixed;right:12px;bottom:12px;background:#fff;border:1px solid #bbb;padding:8px 10px;font:12px/1.5 ui-monospace,monospace;white-space:pre;z-index:4}
+@media (max-width:760px){
+  .sheet{top:auto;left:0;width:100%;max-height:62vh;transform:translateY(102%);box-shadow:0 -12px 30px -12px rgba(0,0,0,.3)}
+}
+.note{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:24px;z-index:6}
+.note h2{font:700 24px/1.4 var(--serif)}
+.note p{color:var(--mute)}
+.note a{color:var(--ink)}
