@@ -9,9 +9,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const periodButtons = document.querySelectorAll('#period-filter button');
 
     const COLORS = {
-        mine: [246, 178, 107], bg: [138, 148, 166],
-        PERSON: [255, 143, 171], ORG: [116, 185, 255], GPE: [85, 239, 196],
+        // 종이 테마: 내 기사는 빨강, 공용 기사는 흐린 회갈색, 개체는 먹색(종류는 모양으로 구분)
+        mine: [165, 42, 42], bg: [150, 143, 128],
+        PERSON: [26, 26, 26], ORG: [26, 26, 26], GPE: [26, 26, 26],
     };
+    const INK = [26, 26, 26], PAPER = [244, 241, 234];
     const DIM = 0.12;               // 초점 밖 노드·선의 투명도 배율
     const ALWAYS_LABEL = 12;        // 항상 이름을 보여 줄 큰 개체 수
 
@@ -35,7 +37,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function nodeAlpha(node) {
-        const base = node.kind === 'article' && !node.mine ? 0.45 : 0.4 + 0.6 * (node.recency ?? 1);
+        const base = node.kind === 'article' && !node.mine ? 0.55 : 0.65 + 0.35 * (node.recency ?? 1);   // 밝은 바탕에서는 오래된 것도 덜 흐리게
         return inFocus(node) ? Math.max(base, 0.35) : base * DIM;
     }
 
@@ -53,11 +55,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function drawLabel(node, ctx, scale, text, color, bold) {
-        const size = Math.max(10, Math.min(14, (node.kind === 'entity' ? 11 + node.count : 11))) / scale;
-        ctx.font = `${bold ? '600 ' : ''}${size}px 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif`;
+        const size = Math.max(13, Math.min(16, (node.kind === 'entity' ? 12 + node.count : 13))) / scale;
+        ctx.font = `${bold ? '700 ' : ''}${size}px 'Noto Serif KR', 'AppleMyungjo', Georgia, serif`;
         const w = ctx.measureText(text).width;
         const y = node.y + radius(node) * (node.kind === 'entity' ? 1.25 : 1) + size * 0.95;
-        ctx.fillStyle = 'rgba(10, 13, 17, 0.72)';
+        ctx.fillStyle = rgba(PAPER, 0.82);
         ctx.fillRect(node.x - w / 2 - 3 / scale, y - size * 0.62, w + 6 / scale, size * 1.24);
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillStyle = color;
@@ -74,9 +76,9 @@ document.addEventListener('DOMContentLoaded', () => {
         ctx.fillStyle = rgba(rgb, a);
         ctx.fill();
         if (node === center) {
-            ctx.lineWidth = 2 / scale; ctx.strokeStyle = '#fff'; ctx.stroke();
+            ctx.lineWidth = 2.5 / scale; ctx.strokeStyle = rgba(node.kind === 'entity' ? COLORS.mine : INK, 1); ctx.stroke();
         } else if (node.kind === 'entity') {
-            ctx.lineWidth = 1 / scale; ctx.strokeStyle = rgba([10, 13, 17], 0.8); ctx.stroke();
+            ctx.lineWidth = 1 / scale; ctx.strokeStyle = rgba(PAPER, 0.9); ctx.stroke();
         }
 
         // 라벨: 큰 개체는 항상, 나머지는 확대하거나 초점 안에 있을 때만
@@ -86,10 +88,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } else if (node.mine) {
             if (node === center || (center && inFocus(node) && scale > 0.9) || scale > 2.4) {
-                drawLabel(node, ctx, scale, truncate(node.name, 26), rgba([255, 255, 255], inFocus(node) ? 0.95 : 0.3), false);
+                drawLabel(node, ctx, scale, truncate(node.name, 26), rgba(INK, inFocus(node) ? 0.95 : 0.3), false);
             }
         } else if (node === center) {
-            drawLabel(node, ctx, scale, truncate(node.name, 26), '#cfd6de', false);
+            drawLabel(node, ctx, scale, truncate(node.name, 26), 'rgb(111, 105, 93)', false);
         }
     }
 
@@ -98,9 +100,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const touches = center && (link.source === center || link.target === center);
         const faded = center && !touches;
         let rgb, alpha, width, dash = null;
-        if (link.type === 'mention') { rgb = [220, 226, 232]; alpha = 0.16; width = 1; }
-        else if (link.type === 'semantic') { rgb = COLORS.mine; alpha = 0.45; width = 1.4; dash = [4, 3]; }
-        else { rgb = COLORS.bg; alpha = 0.14; width = 0.8; }
+        if (link.type === 'mention') { rgb = INK; alpha = 0.2; width = 1; }
+        else if (link.type === 'semantic') { rgb = COLORS.mine; alpha = 0.55; width = 1.4; dash = [4, 3]; }
+        else { rgb = COLORS.bg; alpha = 0.3; width = 0.8; }
         if (touches) alpha = Math.min(0.9, alpha * 3.5);
         if (faded) alpha *= DIM;
 
@@ -163,7 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const MAX_FIT_ZOOM = 1.5;
     const PAD = 40;
     function overlays(W) {
-        if (W <= 640) return { top: 250, bottom: window.innerHeight * 0.35, left: 0, right: 0 };   // graph.css 좁은 화면
+        if (W <= 640) return { top: 70, bottom: 170, left: 0, right: 0 };   // graph.css 좁은 화면: 제목 위, 조작 막대 아래
         return { top: 80, bottom: 110, left: 0, right: 0 };
     }
     function fit(ms = 600) {

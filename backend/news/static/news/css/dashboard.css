@@ -120,6 +120,7 @@ a.menu-item {
 
 /* [LAYER 1] 배경 그래프 (iframe) */
 .graph-background {
+    background: #F4F1EA;   /* 그래프는 종이 테마 (iframe은 투명) */
     position: absolute;
     top: 0; left: 0; width: 100%; height: 100%;
     z-index: 0;
@@ -783,14 +784,18 @@ a.menu-item {
 /* =========================================
    13. Graph 탭: 2D / 3D 전환
    ========================================= */
-.dim-switch { display: inline-flex; border: 1px solid rgba(244, 241, 234, 0.55); }
+#view-knowledge .header-title {
+    color: #1A1A1A; text-shadow: none;
+    font: 900 34px/1.1 'Playfair Display', 'Noto Serif KR', 'AppleMyungjo', serif;
+}
+.dim-switch { display: inline-flex; border: 1px solid #1A1A1A; }
 .dim-switch .dim {
     min-width: 44px; padding: 6px 12px; box-sizing: border-box; text-align: center;
-    font-size: 13px; font-weight: 600; line-height: 1.4; color: #F4F1EA; text-decoration: none; text-shadow: none;
+    font: 600 13px/1.4 'Work Sans', sans-serif; color: #1A1A1A; text-decoration: none;
 }
-.dim-switch .dim.on { background: #F4F1EA; color: #1A1A1A; }
-.dim-switch a.dim:hover { background: rgba(244, 241, 234, 0.18); }
-.dim-switch a.dim:focus-visible { outline: 2px solid #F4F1EA; outline-offset: 2px; }
+.dim-switch .dim.on { background: #1A1A1A; color: #F4F1EA; }
+.dim-switch a.dim:hover { color: #A52A2A; text-decoration: none; }
+.dim-switch a.dim:focus-visible { outline: 2px solid #A52A2A; outline-offset: 2px; }
 @media (max-width: 768px) {
-    #view-knowledge .header-title { padding-left: 60px; font-size: 20px; line-height: 44px; }
+    #view-knowledge .header-title { padding-left: 60px; font-size: 26px; line-height: 44px; }
 }
