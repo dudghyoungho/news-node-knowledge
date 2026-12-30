@@ -1,10 +1,10 @@
 // dashboard_ui.js - UI Interaction Logic
 window.DashboardUI = {
     // 1. 초기화 (Main Entry Point)
-    init: function(loadLibrarianCallback) {
+    init: function(onLibraryFirstOpen) {
         console.log("3. [DashboardUI] init() 실행됨");
         this.initMobileMenu();
-        this.initSidebarNavigation(loadLibrarianCallback);
+        this.initSidebarNavigation(onLibraryFirstOpen);
         this.initModalEvents();
     },
 
@@ -30,13 +30,13 @@ window.DashboardUI = {
     },
 
     // 3. 사이드바 탭 전환 (핵심 로직)
-    initSidebarNavigation: function(loadLibrarianCallback) {
+    initSidebarNavigation: function(onLibraryFirstOpen) {
         const menuItems = document.querySelectorAll('.menu-item[data-target]');   // 다른 화면으로 가는 링크(공간)는 탭이 아니다
         const sidebar = document.querySelector('.sidebar');
         const overlay = document.getElementById('mobile-overlay');
         
         // 중복 로딩 방지 플래그
-        let isLibrarianLoaded = false;
+        let isLibraryLoaded = false;
 
         menuItems.forEach(item => {
             item.addEventListener('click', (e) => {
@@ -53,10 +53,9 @@ window.DashboardUI = {
                 // (3) 탭 전환 실행
                 const targetId = item.getAttribute('data-target'); // 예: view-library, view-knowledge
                 this.switchTab(targetId, () => {
-                    // Librarian 탭 최초 진입 시 데이터 로딩 콜백 실행
-                    if (targetId === 'view-library' && !isLibrarianLoaded) {   // 새 주제(외부 추천)는 Library에 처음 들어올 때
-                        if (loadLibrarianCallback) loadLibrarianCallback();
-                        isLibrarianLoaded = true;
+                    if (targetId === 'view-library' && !isLibraryLoaded) {   // 새 주제(외부 추천)는 Library에 처음 들어올 때
+                        if (onLibraryFirstOpen) onLibraryFirstOpen();
+                        isLibraryLoaded = true;
                     }
                 });
             });

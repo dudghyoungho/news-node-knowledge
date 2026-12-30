@@ -10,20 +10,7 @@ window.DashboardData = {
         this.textPack = textPack;
         
         this.loadStatsData();      // 통계 차트
-        this.loadRecentNews();     // 최근 기사 (사이드바 + Bridge)
-    },
-
-    // 기사가 없을 때의 안내
-    emptyNotice: function(message) {
-        const icon = Dom.el('div', '', '📭');
-        icon.style.cssText = 'font-size: 20px; margin-bottom: 8px;';
-        const title = Dom.el('div', 'text-gray-600', 'No Context Found');
-        title.style.cssText = 'font-weight: bold; font-size: 13px; margin-bottom: 4px;';
-        const desc = Dom.el('div', 'text-gray-500', message);
-        desc.style.fontSize = '11px';
-        const box = Dom.el('div', '', [icon, title, desc]);
-        box.style.padding = '10px 0';
-        return box;
+        this.loadRecentNews();     // 최근 기사
     },
 
     // 한 줄 안내
@@ -48,208 +35,45 @@ window.DashboardData = {
             .catch(err => console.error(err));
     },
 
-    // 3. 최근 뉴스 로드 (사이드바 + Knowledge Map 트리거)
+    // 3. 최근 기사 (Library의 Recent). 누르면 상세 창(요약 + Bridge)이 열린다.
+    // 상세 창으로 가는 길은 여기뿐이다 (dashboard_tests/article_sheet.test.js)
     loadRecentNews: function() {
-        // console.log("2. [DashboardData] loadRecentNews() 시작");
         const container = document.getElementById('recent-news-list');
-        const bridgeLoading = document.getElementById('bridge-loading-state');
-        const bridgeContent = document.getElementById('bridge-content-box');
-
         if (!container) return;
 
-        fetch(`/api/news/stats/?region=${this.region}`) 
+        fetch(`/api/news/stats/?region=${this.region}`)
             .then(res => res.json())
             .then(data => {
-                const articles = data.recent_articles || []; 
-                
-                // [CASE A] 최근 기사가 없는 경우
+                const articles = data.recent_articles || [];
                 if (articles.length === 0) {
                     container.replaceChildren(this.notice('No recent reading history.', 'padding: 20px 0; color: #6f695d; font-size: 14px;'));
-                    
-                    // Bridge 섹션 (신문 디자인 내부)
-                    if (bridgeLoading) {
-                        bridgeLoading.style.display = 'block';
-                        bridgeLoading.replaceChildren(this.emptyNotice('Read news to generate your knowledge map.'));
-                    }
-                    if (bridgeContent) bridgeContent.style.display = 'none';
-                    return; 
+                    return;
                 }
-                
-                // [CASE B] 사이드바 리스트 (다크 테마 유지)
                 container.replaceChildren(...articles.slice(0, 5).map(art => {
                     const item = Dom.el('div', 'item', [
                         Dom.el('div', 'title', art.title),
                         Dom.el('div', 'date', art.date ? art.date.substring(5, 10) : 'Recent')
                     ]);
                     item.style.cursor = 'pointer';
-                    item.addEventListener('click', () => DashboardUI.openModal(art.id, art.url));   // 상세 창(요약 + Bridge)
+                    item.addEventListener('click', () => DashboardUI.openModal(art.id, art.url));
                     return item;
                 }));
-
-                // [핵심] 가장 최신 기사 ID로 Bridge 로딩 시작
-                if (articles.length > 0) {
-                    this.loadEmbeddedBridge(articles[0].id);
-                }
             })
-            .catch(err => {
-                // console.warn("Recent News Error:", err);
-                if (bridgeLoading) bridgeLoading.textContent = "Failed to load data.";
-            });
+            .catch(err => console.error(err));
     },
 
-    // 4. Librarian 데이터 로드 (Time Capsule + Recommendations)
-    // 4. Librarian 데이터 로드 (Time Capsule) - [제목 undefined 수정 & 디자인 개선]
-    loadLibrarianData: function() {
-        // (1) Time Capsule: 칸이 있는 화면에서만 부른다 (복습은 Today의 Remind가 맡는다)
-        if (document.getElementById('review-card')) fetch(`/api/news/rag/review/?region=${this.region}`)
-            .then(res => res.json())
-            .then(data => {
-                const container = document.getElementById('review-card');
-                if(!container) return;
-                
-                if (data.message) {
-                    const message = Dom.el('p', 'text-gray-500 italic', data.message);
-                    message.style.cssText = 'text-align:center; padding: 20px;';
-                    container.replaceChildren(message);
-                    return;
-                }
-                
-                // [Undefined 해결] 데이터 구조가 { article: {...} } 인지 { title: ... } 인지 모두 대응
-                const article = data.article || data; 
-                const title = article.title || "Untitled Article"; 
-                const targetId = article.id || null;
-                const openArticle = () => targetId ? DashboardUI.openModal(targetId, article.url) : Dom.openArticle(article.url);
-
-                const heading = Dom.el('h3', 'text-lg md:text-xl font-black text-gray-900 leading-snug font-serif-title mb-2 hover:text-red-800 cursor-pointer transition', `"${title}"`);
-                heading.addEventListener('click', openArticle);
-
-                const comment = Dom.el('p', 'text-xs md:text-sm text-gray-700 italic font-medium leading-relaxed', `"${data.comment || 'No comment'}"`);
-                comment.style.whiteSpace = 'pre-line';   // 줄바꿈 유지
-
-                const button = Dom.el('button', 'w-full text-center py-2 text-xs font-bold uppercase tracking-widest text-blue-800 hover:text-red-800 hover:underline transition', `${this.textPack.readButton} →`);
-                button.addEventListener('click', openArticle);
-
-                container.replaceChildren(
-                    Dom.el('div', 'flex justify-between items-end mb-3 border-b border-gray-200 pb-2', [
-                        Dom.el('span', 'text-xs font-bold text-red-800 tracking-widest uppercase flex items-center gap-1', [
-                            Dom.el('span', '', '📜'), ` ${this.textPack.reviewTitle}`
-                        ]),
-                        Dom.el('span', 'text-[10px] text-gray-400 font-serif-title italic', data.date || 'Memory')
-                    ]),
-                    Dom.el('div', 'mb-4', heading),
-                    Dom.el('div', 'bg-gray-50 p-3 border-l-4 border-red-800 rounded-r-md mb-3', comment),
-                    button
-                );
-            })
-            .catch(err => {
-                console.error("Librarian Error:", err);
-            });
-
-        // (2) Recommendations (이하는 동일)
+    // 4. 새 주제 추천 (Library의 Discover)
+    loadDiscover: function() {
         fetch(`/api/news/rag/external/?region=${this.region}`)
             .then(res => res.json())
-            .then(data => {
-                this.renderVectorRecs(data.vector_recommendations || []);
-                this.renderSearchRecs(data.search_recommendations || {});
-            })
+            .then(data => this.renderSearchRecs(data.search_recommendations || {}))
             .catch(err => {
                 const container = document.getElementById('external-list');
                 if (container) container.replaceChildren(this.notice('Failed to connect.', 'color: #A52A2A; font-size: 14px;'));
             });
     },
 
-
-        // 5. [Embedded] 대시보드 삽입용 Bridge 로더
-    // 5. [Embedded] 대시보드 삽입용 Bridge 로더
-    loadEmbeddedBridge: function(articleId) {
-        if (!articleId) return;
-
-        const section = document.getElementById('section-bridge-dashboard');
-        const loadingState = document.getElementById('bridge-loading-state');
-        const contentBox = document.getElementById('bridge-content-box');
-        
-        const slotA = document.getElementById('dash-slot-a');
-        const slotB = document.getElementById('dash-slot-b');
-        const anchorLabel = document.getElementById('dash-anchor-title');
-        
-        if (!section) return;
-
-        if (loadingState) {
-            loadingState.style.display = 'block';
-            const loading = Dom.el('div', 'loading-text', 'Analyzing context connections...');
-            loading.style.fontSize = '13px';
-            loadingState.replaceChildren(loading);
-        }
-        if (contentBox) contentBox.style.display = 'none';
-
-        fetch(`/api/news/articles/${articleId}/bridge/?region=${this.region}`)
-            .then(res => res.json())
-            .then(data => {
-                // 데이터 없음
-                if (!data.slot_a && !data.slot_b) {
-                    if (loadingState) {
-                        loadingState.style.display = 'block'; 
-                        loadingState.replaceChildren(this.emptyNotice('Try reading more articles.'));
-                    }
-                    return;
-                }
-
-                if (loadingState) loadingState.style.display = 'none';
-                
-                // [수정 1] 레이아웃 변경 (Grid 1단 강제 적용 -> 위/아래 배치)
-                if (contentBox) {
-                    contentBox.style.display = 'grid';
-                    contentBox.classList.remove('md:grid-cols-2'); // 기존 2단 제거
-                    contentBox.classList.add('grid-cols-1');      // 1단 적용
-                    contentBox.style.gap = '24px';                  // 간격 넓힘
-                }
-
-                if (data.anchor && anchorLabel) {
-                    anchorLabel.innerText = `Source: "${data.anchor.title.substring(0, 30)}..."`;
-                }
-
-                if (data.slot_a) {
-                    this.fillBridgeCard(slotA, data.slot_a);
-                    // [수정 2] 색깔 바 제거 (회색 테두리로 덮어쓰기)
-                    slotA.style.borderLeft = '1px solid #e5e7eb';
-                    slotA.style.borderRight = '1px solid #e5e7eb'; // 균형을 위해 양쪽 동일하게
-                } else {
-                    if(slotA) slotA.style.display = 'none';
-                }
-
-                if (data.slot_b) {
-                    this.fillBridgeCard(slotB, data.slot_b);
-                    // [수정 2] 색깔 바 제거 (회색 테두리로 덮어쓰기)
-                    slotB.style.borderLeft = '1px solid #e5e7eb';
-                    slotB.style.borderRight = '1px solid #e5e7eb';
-                } else {
-                    if(slotB) slotB.style.display = 'none';
-                }
-            })
-            .catch(err => {
-                if (loadingState) {
-                    loadingState.style.display = 'block';
-                    loadingState.replaceChildren(this.notice('⚠️ Connection Error', 'color: #e74c3c; font-size: 12px; padding: 10px;'));
-                }
-            });
-    },
-
-    // [Helper] 대시보드 카드 채우기 -> 클릭 시 모달 Open
-    fillBridgeCard: function(element, data) {
-        if (!element || !data) return;
-        const article = data.article;
-        const matches = data.matches || [];
-        
-        
-        element.querySelector('.bridge-keywords').replaceChildren(...matches.map(k => Dom.el('span', '', `#${k}`)));
-        element.querySelector('.bridge-title').innerText = article.title;
-        element.querySelector('.bridge-comment').innerText = `"${data.comment}"`;
-        
-        element.onclick = () => DashboardUI.openModal(article.id, article.url);
-        element.style.display = 'block';
-    },
-
-    // 6. [Modal] 모달 내부용 Bridge 로더
+    // 5. 상세 창의 요약과 Bridge
     loadBridgeData: function(articleId) {
         const slotA = document.getElementById('bridge-slot-a');
         const slotB = document.getElementById('bridge-slot-b');
@@ -315,8 +139,8 @@ window.DashboardData = {
         element.style.display = 'block';
     },
 
-    // 7. [Common] 추천 카드 (Discover). 모양은 search.css의 .ext-*
-    createCard: function(item, type) {
+    // 6. 추천 카드 (Discover). 모양은 search.css의 .ext-*
+    createCard: function(item) {
         const article = item.article || {};
         const body = Dom.el('div', 'ext-body', [
             Dom.el('div', 'ext-meta', [
@@ -325,7 +149,6 @@ window.DashboardData = {
             ]),
             Dom.el('h4', 'ext-title', item.title || article.title || 'No Title')
         ]);
-        if (type === 'vector' && item.reason_desc) body.append(Dom.el('p', 'ext-reason', item.reason_desc));
         const summary = Dom.plainText(item.summary || article.summary);
         if (summary) body.append(Dom.el('p', 'ext-desc', summary));
 
@@ -347,16 +170,6 @@ window.DashboardData = {
         return box;
     },
         
-    renderVectorRecs: function(items) {
-        const container = document.getElementById('vector-list');
-        if (!container) return;
-        if (items.length === 0) {
-            container.replaceChildren(this.notice('Read more articles to get personalized recommendations.', 'padding:15px; color:#636e72; font-size:13px; text-align:center;'));
-            return;
-        }
-        container.replaceChildren(...items.map(item => this.createCard(item, 'vector')));
-    },
-
     renderSearchRecs: function(data) {
         const container = document.getElementById('external-list');
         const keywordContainer = document.getElementById('discovery-keywords');
@@ -371,10 +184,10 @@ window.DashboardData = {
             container.replaceChildren(this.notice(this.textPack.noExternal, 'padding: 12px 0; color: #6f695d; font-size: 14px;'));
             return;
         }
-        container.replaceChildren(...items.map(item => this.createCard(item, 'search')));
+        container.replaceChildren(...items.map(item => this.createCard(item)));
     },
 
-    // 8. 차트 렌더링
+    // 7. 차트 렌더링
     renderWeeklyChart: function(data) {
         if (!data) return;
         const weeklyCtx = document.getElementById('weeklyChart').getContext('2d');

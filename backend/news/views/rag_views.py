@@ -8,8 +8,7 @@ from ..throttles import AIThrottle
 # 서비스 로직 임포트
 from ..rag_service import (
     review_past_knowledge, 
-    recommend_external_articles, 
-    recommend_mixed_portfolio
+    recommend_external_articles
 )
 from ..knowledge_bridge import get_knowledge_bridge
 
@@ -193,11 +192,9 @@ def external_recommendation(request):
     
     # rag_service 내부에서 이미 직렬화된 dict 리스트를 반환한다고 가정
     search_data = recommend_external_articles(request.user, region=region)
-    vector_data = recommend_mixed_portfolio(request.user, region=region, limit=3)
     
     return Response({
         "status": "success",
         "region": region,
-        "search_recommendations": search_data, 
-        "vector_recommendations": vector_data 
+        "search_recommendations": search_data
     })

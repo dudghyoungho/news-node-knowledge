@@ -51,6 +51,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // State Variables
     let userToken = null;
     let currentUrl = "";
+    let summaryText = "";           // 서버가 보낸 요약 그대로. 저장할 때는 화면의 글이 아니라 이것을 보낸다
     let currentRegion = 'KR'; // Default
     let isDemo = false;             // 데모 계정은 여러 사람이 함께 쓰므로 읽기 기록을 남기지 않는다
     let trackingConsent;            // true: 동의, false: 거절·끔, undefined: 아직 묻지 않음
@@ -154,6 +155,17 @@ document.addEventListener('DOMContentLoaded', () => {
         consentSection.classList.remove('hidden');
     }
 
+    // 3줄 요약을 한 줄씩 나누어 보여 준다. 줄 앞의 "- "는 화면에서만 뺀다
+    function showSummary(text) {
+        summaryBox.replaceChildren(...text.split('\n').map(line => line.replace(/^\s*(?:[-•*]|\d+[.)])\s+/, '').trim()).filter(Boolean).map(line => {
+            const row = document.createElement('div');
+            row.className = 'line';
+            row.textContent = line;
+            return row;
+        }));
+        summaryBox.scrollTop = summaryBox.scrollHeight;
+    }
+
     function showLoginSection() {
         consentSection.classList.add('hidden');
         if(loginSection) loginSection.classList.remove('hidden');
@@ -162,7 +174,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         // 데모 버튼 상태 초기화
         if(btnDemoLogin) {
-            btnDemoLogin.textContent = "🚀 Try Demo Mode (Guest)";
+            btnDemoLogin.textContent = "Try Demo Mode (Guest)";
             btnDemoLogin.disabled = false;
         }
     }
@@ -177,7 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(btnSummarize) {
             btnSummarize.classList.remove('hidden');
             btnSummarize.disabled = false;
-            btnSummarize.textContent = "⚡️ Generate Summary";
+            btnSummarize.textContent = "Generate Summary";
         }
         
         if(btnSave) {
@@ -323,7 +335,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     const errData = await response.json();
                     if (errData.is_saved) { // 백엔드 응답 키 확인 필요 (is_saved or status)
-                         summaryBox.textContent = `📚 Already saved.\nCheck your library.`;
+                         summaryBox.textContent = "Already saved.\nCheck your library.";
                          btnSummarize.textContent = "Already in Library";
                          statusMsg.textContent = "";
                          return;
@@ -332,24 +344,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 // Streaming Response Handling
-                summaryBox.textContent = ""; 
+                summaryText = "";
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
                 
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) break;
-                    const chunk = decoder.decode(value);
-                    summaryBox.textContent += chunk;
-                    summaryBox.scrollTop = summaryBox.scrollHeight;
+                    summaryText += decoder.decode(value, { stream: true });   // 한글이 조각 사이에서 잘려도 이어 붙인다
+                    showSummary(summaryText);
                 }
+                summaryText += decoder.decode();
+                showSummary(summaryText);
 
                 btnSummarize.classList.add('hidden'); 
                 btnSave.classList.remove('hidden');   
                 statusMsg.textContent = "Summary generated.";
 
             } catch (error) {
-                summaryBox.textContent = "❌ Error: " + error.message;
+                summaryBox.textContent = "Error: " + error.message;
                 btnSummarize.disabled = false;
                 btnSummarize.textContent = "Retry";
                 statusMsg.textContent = "";
@@ -363,7 +376,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if(btnSave) {
         btnSave.addEventListener('click', async () => {
             statusMsg.textContent = "Saving...";
-            const finalSummary = summaryBox.textContent;
 
             try {
                 const response = await fetch(`${SERVER_URL}/api/news/save/`, {
@@ -374,13 +386,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     },
                     body: JSON.stringify({ 
                         url: currentUrl,
-                        summary: finalSummary,
+                        summary: summaryText,
                         region: currentRegion
                     })
                 });
 
                 if (response.ok) {
-                    btnSave.textContent = "Saved ✅";
+                    btnSave.textContent = "Saved";
                     btnSave.disabled = true;
                     statusMsg.textContent = "Saved to Library.";
                     setTimeout(() => window.close(), 1500);

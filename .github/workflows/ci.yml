@@ -29,6 +29,8 @@ jobs:
       - run: ruff check --select E9,F63,F7,F82,F401,F841,F811,E711,E712,E722 --output-format github backend build_extension.py
       # 확장: 동의하기 전에는 읽기 기록을 보내지 않는지 (패키지 설치 없이 Node 기본 기능만 사용)
       - run: node --test extension_tests/*.test.js
+      # 대시보드: 기사 상세 창(Bridge)으로 가는 길이 남아 있는지
+      - run: node --test dashboard_tests/*.test.js
 
   test:
     name: 테스트 (운영과 같은 이미지 + pgvector)
