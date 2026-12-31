@@ -89,7 +89,9 @@ window.DashboardData = {
                 if (data.anchor) {
                     const anchor = data.anchor;
                     document.getElementById('modal-title').innerText = anchor.title;
-                    document.getElementById('modal-date').innerText = anchor.date;
+                    // 발행일을 모르면 수집·저장한 날이다. 그 날짜를 발행일처럼 보이게 두지 않는다
+                    const collected = anchor.date_source === 'collected' ? (this.region === 'KR' ? ' · 수집일' : ' · collected') : '';
+                    document.getElementById('modal-date').innerText = (anchor.date || '') + collected;
                     
                     // 썸네일 처리
                     const thumbImg = document.getElementById('modal-thumb');

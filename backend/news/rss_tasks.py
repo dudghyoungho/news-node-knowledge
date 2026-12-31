@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.contrib.auth import get_user_model
 
 from .models import Article
-from .rss_config import RSS_FEEDS
+from .rss_config import RSS_FEEDS, collectable_feeds
 from .nlp_utils import extract_entities
 
 # [기존] 크롤러 및 AI 분류
@@ -110,7 +110,11 @@ def run_rss_collector(max_new=None):
     total_count = 0
     classified = 0   # GPT 분류를 부른 횟수
 
-    for feed_config in RSS_FEEDS:
+    # 약관이 허용한다고 확인한 피드만 돈다 (rss_config의 terms, 2026-12-31)
+    feeds = collectable_feeds(RSS_FEEDS)
+    print(f"수집 대상 피드 {len(feeds)}개 (이용 조건 때문에 건너뜀 {len(RSS_FEEDS) - len(feeds)}개)")
+
+    for feed_config in feeds:
         print(f"\n📡 Parsing Feed: {feed_config['name']} ...")
         
         try:

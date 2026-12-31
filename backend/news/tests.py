@@ -968,7 +968,7 @@ class PublishedDateParsingTests(SimpleTestCase):
                    side_effect=lambda url: {"title": f"제목 {url[-1]}", "content": "본문 " * 200, "thumbnail_url": None})
 @mock.patch.object(rss_tasks.requests, "get", return_value=SimpleNamespace(status_code=200, content=b""))
 @mock.patch.object(rss_tasks, "RSS_FEEDS", [{"name": "시험 피드", "url": "https://feed.example.com/rss",
-                                             "region": "KR", "category_base": "경제"}])
+                                             "region": "KR", "category_base": "경제", "terms": "ok"}])
 class RssCollectorTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -999,7 +999,8 @@ class RssCollectorTests(TestCase):
 
     def test_one_feed_cannot_use_the_whole_cap(self, *_):
         # 피드 하나가 상한을 다 쓰면 뒤 피드는 매번 0개가 된다. 피드마다 PER_FEED_MAX까지만 (2026-12-15)
-        feeds = [{"name": f"피드 {i}", "url": f"https://feed.example.com/{i}", "region": "KR", "category_base": "경제"}
+        feeds = [{"name": f"피드 {i}", "url": f"https://feed.example.com/{i}", "region": "KR", "category_base": "경제",
+                  "terms": "ok"}
                  for i in (1, 2)]
         entries = {"https://feed.example.com/1": [feed_entry(n) for n in range(10, 16)],
                    "https://feed.example.com/2": [feed_entry(n) for n in range(20, 26)]}
@@ -2584,3 +2585,208 @@ class UnitedStatesFeedTests(SimpleTestCase):
         from .nlp_utils import extract_entities
         found = extract_entities("Barack Obama visited Chicago with Microsoft executives.", region="US")
         self.assertIn("Barack Obama", found.get("PERSON", []))
+
+
+# ---------------------------------------------------------------------------
+# Bridge: 인과를 단정하지 않는다, 날짜는 발행일 우선 (DIRECTION.md 0단계, 2026-12-31)
+# - 예전 프롬프트는 "과거 기사가 현재 사건의 원인이 됨을 설명해줘"였다. 벡터가 가깝다는 것만으로 고른 두 기사에
+#   GPT가 인과를 지어 붙였다. 서비스는 두 기사가 함께 다루는 것만 말한다.
+# - 날짜는 저장·수집 시각(created_at)으로 비교했다. 오래된 기사를 나중에 저장하면 선후가 뒤집혔다.
+# ---------------------------------------------------------------------------
+from datetime import datetime, timezone as _utc  # noqa: E402
+
+
+def _near(distance):
+    """np.eye(768)[0] 과 코사인 거리가 정확히 distance인 벡터."""
+    cos = 1 - distance
+    return (cos * np.eye(768)[0] + np.sqrt(1 - cos ** 2) * np.eye(768)[1]).tolist()
+
+
+def _day(month, day):
+    return datetime(2026, month, day, 12, tzinfo=_utc.utc)
+
+
+class BridgePromptTests(TestCase):
+    CAUSAL = ("원인이 됨", "인과관계를 분석", "배경이 되었습니다", "현실화되었습니다",
+              "caused or influenced", "set the stage", "focusing on causality", "based on the past precedent")
+    ORDER_WORDS = ("이전에", "이전의", "[과거", "previous", "Past Event", "Past Context")
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("bridge_prompt_user")
+        cls.anchors = {}
+        for region, category in (("KR", "정치"), ("AU", "Politics")):
+            def mk(name, distance, created, region=region, category=category):
+                return Article.objects.create(
+                    user=cls.user, url=f"https://news.example.com/{region}/{name}", title=f"{region} {name}",
+                    region=region, category=category, summary="요약", entities={"ORG": ["국회"]},
+                    embedding=_near(distance), embedding_model=ai_service.EMBEDDING_MODEL, created_at=created)
+            cls.anchors[region] = mk("anchor", 0.0, _day(6, 10))
+            mk("older", 0.2, _day(6, 1))
+            mk("other", 0.3, _day(6, 5))
+
+    def calls(self, region):
+        with mock.patch("news.knowledge_bridge.get_completion_cached", return_value="(설명)") as gpt:
+            result = knowledge_bridge.get_knowledge_bridge(self.user, self.anchors[region].id, region)
+        self.assertTrue(result["slot_a"] and result["slot_b"])
+        return [c.args[0] + "\n" + c.kwargs["system_role"] for c in gpt.call_args_list]
+
+    def test_hard_news_prompts_do_not_ask_for_cause_and_effect(self):
+        for region, forbid in (("KR", "단정하지 마"), ("AU", "Do not claim")):
+            origin, verdict = self.calls(region)
+            for text in (origin, verdict):
+                for phrase in self.CAUSAL:
+                    self.assertNotIn(phrase, text, f"{region}: 인과를 시키는 문구가 남아 있음")
+                self.assertIn(forbid, text, f"{region}: 인과 단정을 막는 지시가 없음")
+
+    def test_verdict_prompt_does_not_call_the_other_article_earlier(self):
+        """검증 칸은 날짜를 보지 않고 고른다. '이전·과거'라고 부를 근거가 없다."""
+        for region in ("KR", "AU"):
+            verdict = self.calls(region)[1]
+            for word in self.ORDER_WORDS:
+                self.assertNotIn(word, verdict, region)
+
+    def test_origin_is_not_called_past_when_a_publish_date_is_unknown(self):
+        """발행일을 모르는 기사로 선후를 확정하지 않는다 (예전 기사는 발행일 칸이 비어 있다)."""
+        for region in ("KR", "AU"):
+            origin = self.calls(region)[0]
+            for word in ("[과거 기사]", "[앞선 기사]", "[Past Context]", "[Earlier Article]"):
+                self.assertNotIn(word, origin, region)
+
+
+@mock.patch("news.knowledge_bridge.get_completion_cached", return_value="(설명)")
+class BridgeDateTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("bridge_date_user")
+
+    def mk(self, name, distance, published, created):
+        return Article.objects.create(
+            user=self.user, url=f"https://news.example.com/d/{name}", title=name, region="KR", category="정치",
+            summary="요약", entities={"ORG": ["국회"]}, embedding=_near(distance),
+            embedding_model=ai_service.EMBEDDING_MODEL, published_at=published, created_at=created)
+
+    def bridge(self, anchor):
+        return knowledge_bridge.get_knowledge_bridge(self.user, anchor.id, "KR")
+
+    def test_origin_is_chosen_by_publish_date_not_by_when_it_was_saved(self, gpt):
+        anchor = self.mk("6월에 나온 기사를 12월에 저장", 0.0, _day(6, 10), _day(12, 1))
+        self.mk("11월 기사 (더 가깝지만 나중에 나옴)", 0.2, _day(11, 1), _day(11, 1))
+        earlier = self.mk("5월 기사를 12월에 수집", 0.3, _day(5, 20), _day(12, 5))
+        result = self.bridge(anchor)
+        self.assertEqual(result["slot_a"]["article"]["id"], earlier.id)
+        self.assertIn("[앞선 기사]", gpt.call_args_list[0].args[0])     # 둘 다 발행일을 알 때만 '앞선'이라 부른다
+
+    def test_origin_is_never_an_article_from_after_the_anchor(self, gpt):
+        """90일 안에 앞선 기사가 없을 때 전체에서 다시 찾던 것이 나중 기사를 '과거 기사'로 내보냈다."""
+        anchor = self.mk("6월 기사", 0.0, None, _day(6, 10))
+        self.mk("7월 기사", 0.2, None, _day(7, 1))
+        self.assertIsNone(self.bridge(anchor)["slot_a"])
+
+    def test_origin_can_be_older_than_ninety_days_when_nothing_is_closer_in_time(self, gpt):
+        anchor = self.mk("6월 기사", 0.0, None, _day(6, 10))
+        old = self.mk("1월 기사", 0.2, None, _day(1, 5))
+        self.assertEqual(self.bridge(anchor)["slot_a"]["article"]["id"], old.id)
+
+    def test_dates_say_whether_they_are_publish_dates(self, gpt):
+        anchor = self.mk("발행일을 아는 기사", 0.0, _day(6, 10), _day(12, 1))
+        self.mk("발행일을 모르는 기사", 0.2, None, _day(6, 1))
+        result = self.bridge(anchor)
+        self.assertEqual((result["anchor"]["date"], result["anchor"]["date_source"]), ("2026-06-10", "published"))
+        origin = result["slot_a"]["article"]
+        self.assertEqual((origin["date"], origin["date_source"]), ("2026-06-01", "collected"))
+
+
+# ---------------------------------------------------------------------------
+# 이슈 실사 명령 issue_inventory (DIRECTION.md 0단계): 읽기만 하고, 사용자 기사는 개수만 센다
+# ---------------------------------------------------------------------------
+import io  # noqa: E402
+
+
+class IssueInventoryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.admin = User.objects.create_superuser("inv_admin", "inv@test.local", "x")
+        cls.reader = User.objects.create_user("inv_reader")
+
+        def mk(title, content, source=Article.Source.RSS_CRAWLED, user=None, region="KR", when=_day(2, 10),
+               article_type="FACT", host="a.example.com"):
+            return Article.objects.create(
+                user=user or cls.admin, title=title, content=content, source=source, region=region,
+                url=f"https://{host}/{Article.objects.count()}", article_type=article_type, created_at=when)
+
+        body = "본문 " * 200
+        mk("AI가 바꾸는 일자리", "고용 시장 " + body, article_type="INSIGHT")
+        mk("인공지능 도입 현황", "기업이 채용을 줄였다 " + body, host="b.example.com", when=_day(3, 2))
+        mk("AI 반도체 수출", "수출이 늘었다 " + body)                              # 둘째 묶음이 없음
+        mk("The main event said", "jobs " + body, region="AU")                   # main·said는 AI가 아니다
+        mk("AI and jobs", "short", region="AU", when=_day(11, 5))                # 본문이 짧음
+        mk("내가 저장한 AI 일자리 기사", "고용 " + body, source=Article.Source.USER_SAVED, user=cls.reader)
+
+    def run_command(self, *args):
+        out = io.StringIO()
+        call_command("issue_inventory", *args, stdout=out)
+        return out.getvalue()
+
+    def test_counts_public_articles_by_month_region_and_source(self):
+        out = self.run_command("AI,인공지능", "일자리,고용,채용,jobs")
+        self.assertRegex(out, r"2026-02\s+KR\s+RSS\s+1\s+1\s+1\s+1")      # 기사 1, 본문 1, 분석 1, 언론사 1
+        self.assertRegex(out, r"2026-03\s+KR\s+RSS\s+1\s+1\s+0\s+1")
+        self.assertRegex(out, r"2026-11\s+AU\s+RSS\s+1\s+0\s+0\s+1")      # 본문이 짧은 기사
+        self.assertRegex(out, r"합계\s+3\s+2\s+1")
+        self.assertNotIn("2026-02  AU", out)
+
+    def test_user_articles_are_left_out_unless_asked_and_never_listed_by_title(self):
+        self.assertNotIn("USER", self.run_command("AI,인공지능", "일자리,고용,채용,jobs"))
+        out = self.run_command("AI,인공지능", "일자리,고용,채용,jobs", "--include-user", "--titles", "10")
+        self.assertRegex(out, r"2026-02\s+KR\s+USER\s+1")
+        self.assertIn("AI가 바꾸는 일자리", out)                 # 공용 기사 제목은 보여 준다
+        self.assertNotIn("내가 저장한", out)                     # 사용자가 저장한 기사 제목은 내보내지 않는다
+
+    def test_title_option_requires_the_first_groups_in_the_title(self):
+        out = self.run_command("일자리,고용,채용", "AI,인공지능", "--title", "1", "--region", "KR")
+        self.assertRegex(out, r"합계\s+1\s")                     # 제목에 일자리가 있는 공용 기사는 하나
+
+    def test_it_changes_nothing(self):
+        before = list(Article.objects.order_by("id").values_list("id", "title", "content"))
+        self.run_command("AI,인공지능", "일자리,고용,채용,jobs", "--include-user", "--titles", "5")
+        self.assertEqual(before, list(Article.objects.order_by("id").values_list("id", "title", "content")))
+
+
+# ---------------------------------------------------------------------------
+# 피드 이용 조건 (DIRECTION.md 0단계, 2026-12-31): 약관이 허용한다고 확인한 피드만 자동 수집한다
+# - 우리 서버는 기사 본문을 저장하고 OpenAI로 보내 분류한다. 39개 피드의 약관을 읽어 보니 이를 허용하는 곳은
+#   The Conversation(CC BY-ND)과 KFF(CC BY-NC-ND)뿐이었다 (docs/note.md 44절).
+# - 조건을 적지 않은 피드는 수집하지 않는다(새 피드를 넣을 때 확인을 건너뛰지 못하게).
+# ---------------------------------------------------------------------------
+class FeedTermsTests(TestCase):
+    def test_every_feed_says_what_its_terms_allow(self):
+        from . import rss_config
+        known = {rss_config.TERMS_OK, rss_config.TERMS_SILENT, rss_config.TERMS_CONFLICT, rss_config.TERMS_UNVERIFIED}
+        self.assertFalse([f["name"] for f in rss_config.RSS_FEEDS if f.get("terms") not in known])
+
+    def test_only_feeds_with_confirmed_terms_are_collected(self):
+        from urllib.parse import urlsplit
+        from . import rss_config
+        feeds = rss_config.collectable_feeds()
+        self.assertEqual({urlsplit(f["url"]).hostname for f in feeds}, {"theconversation.com", "kffhealthnews.org"})
+        self.assertEqual(len(feeds), 8)
+
+    def test_collector_leaves_other_feeds_alone(self):
+        get_user_model().objects.create_superuser("terms_admin", password=None)
+        feeds = [{"name": name, "url": f"https://feed.example.com/{name}", "region": "KR", "category_base": "경제", **terms}
+                 for name, terms in (("ok", {"terms": "ok"}), ("conflict", {"terms": "conflict"}),
+                                     ("silent", {"terms": "silent"}), ("unverified", {"terms": "unverified"}),
+                                     ("missing", {}))]
+        asked = []
+
+        def fetch(url, **kwargs):
+            asked.append(url)
+            return SimpleNamespace(status_code=200, content=b"")
+
+        with mock.patch.object(rss_tasks, "RSS_FEEDS", feeds), mock.patch.object(rss_tasks.requests, "get", side_effect=fetch), \
+             mock.patch.object(rss_tasks.feedparser, "parse", return_value=SimpleNamespace(entries=[])), \
+             mock.patch.object(rss_tasks.time, "sleep", lambda s: None):
+            rss_tasks.run_rss_collector(max_new=5)
+        self.assertEqual(asked, ["https://feed.example.com/ok"])

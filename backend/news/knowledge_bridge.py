@@ -1,5 +1,15 @@
+"""
+Knowledge Bridge: 기사 상세 창에서 현재 기사 옆에 놓는 두 기사(발단 칸, 검증 칸)를 고른다.
+
+- 고르는 기준은 벡터 거리와 개체명 겹침뿐이다. 그래서 설명 문장은 두 기사가 '함께 다루는 것'만 말하고,
+  한 기사가 다른 기사의 원인·결과·배경이라고 단정하지 않는다 (docs/DIRECTION.md 원칙 9).
+- 날짜는 발행일(published_at)을 먼저 쓰고, 모르면 수집·저장 시각(created_at)을 쓴다. 어느 쪽인지 응답의
+  date_source('published' / 'collected')에 싣는다. 두 기사 모두 발행일을 알 때만 '앞선 기사'라고 부른다.
+"""
 import logging
 from datetime import timedelta
+
+from django.db.models.functions import Coalesce
 from pgvector.django import CosineDistance
 
 # UserActionLog를 포함하여 필요한 모델 임포트
@@ -8,6 +18,20 @@ from .access import visible_articles
 from .ai_service import BRIDGE_CANDIDATE_MAX_DISTANCE, BRIDGE_STRICT_MAX_DISTANCE, get_completion_cached
 
 logger = logging.getLogger(__name__)
+
+WHEN = Coalesce('published_at', 'created_at')      # 기사 날짜: 발행일, 모르면 수집·저장 시각
+ORIGIN_WINDOW_DAYS = 90
+
+
+def article_when(article):
+    return article.published_at or article.created_at
+
+
+def date_fields(article):
+    """응답에 싣는 날짜와 그 출처."""
+    return {"date": article_when(article).strftime('%Y-%m-%d'),
+            "date_source": "published" if article.published_at else "collected"}
+
 
 # [Helper] 교집합 추출 (유지)
 def calculate_real_matches(anchor, target):
@@ -51,7 +75,7 @@ def get_knowledge_bridge(user, current_article_id, region='KR'):
         "anchor": {
             "title": anchor.title,
             "summary": anchor.summary,
-            "date": anchor.created_at.strftime('%Y-%m-%d'),
+            **date_fields(anchor),
             "category": anchor.category or "General"
         },
         "slot_a": slot_a,
@@ -59,26 +83,24 @@ def get_knowledge_bridge(user, current_article_id, region='KR'):
     }
 
 # =========================================================
-# Slot A: [The Origin] 발단 찾기 (인과관계 중심)
+# Slot A: [The Origin] 앞선 관련 기사 찾기 (인과는 말하지 않는다)
 # =========================================================
 def get_slot_a_origin(user, anchor, region, combined_user_ids):
 
-    three_months_ago = anchor.created_at - timedelta(days=90)
+    anchor_when = article_when(anchor)
 
-    # 1. [Strict] 과거 기사 우선 (후보: 내 기사 + RSS 공용 기사)
-    candidates = visible_articles(user).filter(
+    # 1. 현재 기사보다 앞선 기사만 후보다 (내 기사 + RSS 공용 기사). 날짜는 발행일 우선.
+    earlier = visible_articles(user).annotate(when=WHEN).filter(
         region=region,
-        created_at__lt=anchor.created_at,
-        created_at__gte=three_months_ago, # [추가] 시간 제약
+        when__lt=anchor_when,
         embedding__isnull=False
     ).exclude(id=anchor.id)
 
-    # 2. [Fallback] 없으면 전체 검색
+    # 2. 최근 90일 안에서 먼저 찾고, 없으면 더 오래된 기사까지 본다.
+    #    (예전에는 여기서 전체 기사로 넓혀, 현재 기사보다 나중 기사가 '과거 기사'로 나갈 수 있었다)
+    candidates = earlier.filter(when__gte=anchor_when - timedelta(days=ORIGIN_WINDOW_DAYS))
     if not candidates.exists():
-        candidates = visible_articles(user).filter(
-            region=region,
-            embedding__isnull=False
-        ).exclude(id=anchor.id)
+        candidates = earlier
 
     if not candidates.exists():
         return None
@@ -128,52 +150,60 @@ def get_slot_a_origin(user, anchor, region, combined_user_ids):
     target = final_target
 
     # ---------------------------------------------------------
-    # [핵심 수정] 카테고리별 프롬프트 분기 (Hard vs Soft)
+    # 프롬프트: 분야별(Hard vs Soft)로 말투만 다르고, 어느 쪽도 원인·결과를 말하지 않는다
     # ---------------------------------------------------------
     category = anchor.category if anchor.category else "General"
     is_soft_news = category in ['Sports', 'Entertainment', 'Life', 'Health', 'Travel']
+    # 두 기사 모두 발행일을 알 때만 '앞선 기사'라고 부른다. 수집 시각만으로는 선후를 확정하지 않는다.
+    order_known = bool(anchor.published_at and target.published_at)
 
     if region == 'KR':
+        other = "앞선 기사" if order_known else "관련 기사"
         if is_soft_news:
-            # [Soft News] 스포츠/연예는 '인과관계'보다 '관련 소식'으로 연결
             system_role = "너는 스포츠 및 연예계 소식을 전하는 '전문 캐스터'야."
+            example = (f"'한편 [{other} 핵심] 소식도 있었는데, 이번에는 [현재 기사 핵심] 상황입니다'" if order_known
+                       else f"'[{other} 핵심] 소식과 함께, 이번 기사는 [현재 기사 핵심]을 전합니다'")
             instruction = (
                 "두 기사는 같은 팀, 인물, 혹은 비슷한 상황을 다루고 있어.\n"
-                "억지로 원인을 찾지 말고, '한편 [과거 기사 핵심] 소식도 있었는데, 이번에는 [현재 기사 핵심] 상황입니다' 처럼 자연스럽게 연결해줘."
+                f"억지로 원인을 찾지 말고, {example} 처럼 자연스럽게 연결해줘."
             )
         else:
-            # [Hard News] 정치/경제는 '인과관계' 유지
-            system_role = "너는 뉴스 기사 간의 인과관계를 분석하는 '저널리즘 에디터'야."
+            system_role = "너는 뉴스 기사 두 건이 무엇을 함께 다루는지 짚어 주는 '저널리즘 에디터'야."
             instruction = (
-                "과거 기사의 내용이 현재 사건의 '배경'이나 '원인'이 됨을 설명해줘.\n"
-                "대신 '과거의 [핵심 키워드] 논란이 이번 결정의 배경이 되었습니다' 처럼 작성해."
+                "두 기사가 공통으로 다루는 대상이나 쟁점을 설명해줘.\n"
+                "한 기사가 다른 기사의 원인·결과·배경이라고 단정하지 마. 요약에 없는 사실을 덧붙이지 마.\n"
+                f"'두 기사 모두 [공통 대상]을 다루며, {other}는 [핵심]을, 현재 기사는 [핵심]을 전합니다' 처럼 작성해."
             )
-        
+
         # 공통 제약
         prompt = (
-            f"[과거 기사]: {target.title}\n(요약: {target.summary})\n\n"
+            f"[{other}]: {target.title}\n(요약: {target.summary})\n\n"
             f"[현재 기사]: {anchor.title}\n(요약: {anchor.summary})\n\n"
             f"[지시사항]\n{instruction}\n\n"
             f"절대 '기사 A', '기사 B'라고 부르지 마.\n"
             f"조건: 1문장, 한국어."
         )
     else: # Global (English)
+        other = "Earlier Article" if order_known else "Related Article"
         if is_soft_news:
             system_role = "You are a Sports & Entertainment Commentator."
+            example = ("'While [Earlier Article point] happened, now [Current Article point] is drawing attention.'"
+                       if order_known else "'Alongside [Related Article point], this article reports [Current Article point].'")
             instruction = (
                 "These articles are about the same team, player, or similar vibe.\n"
-                "Don't force causality. Just connect them like: 'While [Past Event] happened recently, now [Current Event] is drawing attention.'"
+                f"Don't force causality. Just connect them like: {example}"
             )
         else:
-            system_role = "You are a Journalism Editor focusing on causality."
+            system_role = "You are a Journalism Editor who points out what two articles have in common."
             instruction = (
-                "Explain how the past event caused or influenced the current issue.\n"
-                "Use a flow like 'The past controversy regarding [Keyword] set the stage for this decision.'"
+                "State the subject or issue that both articles cover.\n"
+                "Do not claim that one caused, led to, or explains the other, and do not add facts that are not in the summaries.\n"
+                f"Use a flow like 'Both cover [shared subject]: the {other.lower()} reports [point], the current one reports [point].'"
             )
 
         prompt = (
-            f"[Past Context]: {target.title}\n(Summary: {target.summary})\n\n"
-            f"[Current Issue]: {anchor.title}\n(Summary: {anchor.summary})\n\n"
+            f"[{other}]: {target.title}\n(Summary: {target.summary})\n\n"
+            f"[Current Article]: {anchor.title}\n(Summary: {anchor.summary})\n\n"
             f"[Instruction]\n{instruction}\n\n"
             f"Do NOT use 'Article A/B'. Constraint: One sentence, English."
         )
@@ -188,7 +218,7 @@ def get_slot_a_origin(user, anchor, region, combined_user_ids):
             "id": target.id,
             "title": target.title,
             "url": target.url,
-            "date": target.created_at.strftime('%Y-%m-%d'),
+            **date_fields(target),
             "summary": target.summary,
             "thumbnail": target.thumbnail_url,
             "category": target.category or "General",
@@ -226,26 +256,26 @@ def get_slot_b_verdict(user, anchor, region, combined_user_ids, exclude_ids):
         return None
 
     # ---------------------------------------------------------
-    # [핵심 수정] 카테고리별 프롬프트 분기 (Hard vs Soft)
+    # 프롬프트: 두 기사를 나란히 비교만 한다. 이 칸은 날짜를 보지 않고 고르므로 '이전·과거'라고 부르지 않고,
+    # 원인·결과나 "우려가 현실이 됐다" 같은 평가도 시키지 않는다.
     # ---------------------------------------------------------
     category = anchor.category if anchor.category else "General"
     is_soft_news = category in ['Sports', 'Entertainment', 'Life', 'Health', 'Travel']
 
     if region == 'KR':
         if is_soft_news:
-            # [Soft News] '검증/평가'보다는 '분위기 비교/유사 사례'
             system_role = "너는 스포츠 및 대중문화 트렌드를 읽어주는 '에디터'야."
             instruction = (
                 "두 기사의 분위기나 선수/팀의 상황을 가볍게 비교해줘.\n"
-                "'이전의 [과거 기사 핵심] 분위기와 마찬가지로, 이번에도 [현재 기사 핵심]으로 긍정적인 흐름을 이어가고 있습니다' "
-                "또는 '[과거]와 달리 이번에는 [현재] 상황입니다' 형태로 작성해."
+                "'[비교 대상 핵심]과 마찬가지로, 이번 기사도 [현재 기사 핵심]을 전합니다' "
+                "또는 '[비교 대상 핵심]과 달리 이번 기사는 [현재 기사 핵심] 상황입니다' 형태로 작성해."
             )
         else:
-            # [Hard News] '비판/평가' 유지
-            system_role = "너는 비판적 시각을 가진 '수석 논설위원'이야."
+            system_role = "너는 같은 주제를 다룬 두 기사를 나란히 비교하는 '에디터'야."
             instruction = (
-                "두 기사의 내용을 비교하거나, 과거 사례를 통해 현재를 '평가'해줘.\n"
-                "'이전에 우려했던 [키워드]가 현실화되었습니다' 처럼 작성해."
+                "두 기사가 같은 대상을 어떻게 다르게 다루는지 비교해줘.\n"
+                "원인·결과나 예측이 맞았는지를 단정하지 마. 요약에 없는 사실을 덧붙이지 마.\n"
+                "'[비교 대상 핵심]을 전한 기사와 달리, 이번 기사는 [현재 기사 핵심]을 전합니다' 처럼 작성해."
             )
 
         prompt = (
@@ -261,13 +291,14 @@ def get_slot_b_verdict(user, anchor, region, combined_user_ids, exclude_ids):
             system_role = "You are a Sports & Culture Columnist."
             instruction = (
                 "Compare the vibe or situation of the team/player.\n"
-                "Say something like: 'Similar to the [Past Event], the team is continuing its momentum with [Current Event].'"
+                "Say something like: 'Like [the other article's point], this article reports [its point].'"
             )
         else:
-            system_role = "You are a Chief Editorial Writer offering critical insights."
+            system_role = "You are an editor who compares two articles on the same subject side by side."
             instruction = (
-                "Compare the two events or evaluate the current issue based on the past precedent.\n"
-                "Use a flow like 'Unlike the previous [Event], this time [Action] is being taken.'"
+                "Compare how the two articles cover the subject.\n"
+                "Do not claim cause and effect or that an earlier concern came true, and do not add facts that are not in the summaries.\n"
+                "Use a flow like 'While the other article reports [point], this one reports [point].'"
             )
 
         prompt = (
@@ -287,7 +318,7 @@ def get_slot_b_verdict(user, anchor, region, combined_user_ids, exclude_ids):
             "id": target.id,
             "title": target.title,
             "url": target.url,
-            "date": target.created_at.strftime('%Y-%m-%d'),
+            **date_fields(target),
             "summary": target.summary,
             "thumbnail": target.thumbnail_url,
             "category": target.category or "General",

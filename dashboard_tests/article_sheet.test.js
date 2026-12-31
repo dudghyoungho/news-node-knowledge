@@ -99,3 +99,20 @@ test('Bridge GPT는 기사를 누르기 전에는 부르지 않는다', async ()
     await tick();
     assert.deepEqual(page.asked.filter(url => url.includes('/bridge/')), []);
 });
+
+test('발행일을 모르는 기사는 날짜 옆에 수집일이라고 밝힌다', async () => {
+    const open = async (anchor, region) => {
+        const page = openDashboard({ '/stats/': RECENT, '/articles/7/bridge/': { anchor } });
+        page.data.region = region;
+        page.data.loadRecentNews();
+        await tick();
+        page.byId['recent-news-list'].kids[0].click();
+        await tick();
+        return page.byId['modal-date'].textContent;
+    };
+    const base = { title: '제목', category: '경제/금융', summary: '요약', date: '2026-12-30' };
+    assert.equal(await open({ ...base, date_source: 'published' }, 'KR'), '2026-12-30');
+    assert.equal(await open({ ...base, date_source: 'collected' }, 'KR'), '2026-12-30 · 수집일');
+    assert.equal(await open({ ...base, date_source: 'collected' }, 'AU'), '2026-12-30 · collected');
+    assert.equal(await open(base, 'KR'), '2026-12-30');
+});

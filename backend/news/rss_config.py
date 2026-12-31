@@ -14,9 +14,20 @@
 # 미국은 구글 뉴스 검색을 쓰지 않는다 (2026-12-30 비교, docs/note.md 43절).
 #  - 구글 피드에는 "개인용 피드 리더에서 비상업적으로만" 쓰라는 조건이 있고, 결과가 같은 언론사로 모인다.
 #  - 약관에서 자동 수집이나 AI 활용을 금지한 Slate·MIT Tech Review·TechCrunch는 넣지 않는다.
-#  - The Conversation·KFF 말고는 이용 조건을 확인하지 못했다. 매일 수집을 켜기 전에 확인한다.
+#  - (2026-12-31) 미국 9개 언론사의 약관을 읽었다. 본문 저장과 AI 전송을 허용하는 곳은 없었다(아래 terms).
+#
+# 이용 조건 (2026-12-31 약관을 읽어 확인, docs/note.md 44절)
+#  우리 서버는 기사 페이지를 가져와 본문을 저장하고, 제목·본문을 OpenAI API로 보내 분류·임베딩한다.
+#  피드마다 'terms'에 약관이 이를 허용하는지 적는다. **자동 수집은 TERMS_OK인 피드만 한다**(collectable_feeds).
+#  'terms'가 없는 피드도 수집하지 않는다. 새 피드를 넣을 때는 약관을 읽고 근거를 주석으로 남긴다.
+#  나머지 피드는 지우지 않고 기록으로 둔다(예전에 모은 기사의 출처이고, 조건이 바뀌면 다시 본다).
 
 from .models import Article
+
+TERMS_OK = 'ok'                  # 약관·라이선스가 허용한다고 확인 (The Conversation CC BY-ND, KFF CC BY-NC-ND)
+TERMS_SILENT = 'silent'          # 제한 조항을 찾지 못함. 허락이 적혀 있는 것은 아니다
+TERMS_CONFLICT = 'conflict'      # 약관과 충돌 (개인·비상업 한정, 자동 수집·저장·AI 활용 금지 등)
+TERMS_UNVERIFIED = 'unverified'  # 약관을 읽지 못함
 
 RSS_FEEDS = [
     # ==============================================================================
@@ -24,6 +35,7 @@ RSS_FEEDS = [
     # ==============================================================================
     {
         'name': 'Google News - Analysis (는가?)',
+        'terms': TERMS_CONFLICT,
         # "는가" 검색: 의문형 제목을 가진 기사(분석, 전망, 의혹)를 타겟팅
         'url': 'https://news.google.com/rss/search?q=%EB%8A%94%EA%B0%80&hl=ko&gl=KR&ceid=KR%3Ako',
         'region': Article.Region.KR,
@@ -31,18 +43,21 @@ RSS_FEEDS = [
     },
     {
         'name': 'Google News - Analysis (심층)',
+        'terms': TERMS_CONFLICT,
         'url': 'https://news.google.com/rss/search?q=%EC%8B%AC%EC%B8%B5&hl=ko&gl=KR&ceid=KR%3Ako',
         'region': Article.Region.KR,
         'category_base': 'General'
     },
     {
         'name': 'Google News - Analysis (칼럼)',
+        'terms': TERMS_CONFLICT,
         'url': 'https://news.google.com/rss/search?q=%EC%B9%BC%EB%9F%BC&hl=ko&gl=KR&ceid=KR%3Ako',
         'region': Article.Region.KR,
         'category_base': 'General'
     },
     {
         'name': 'The Conversation AU (Biz)',
+        'terms': TERMS_OK,
         'url': 'https://theconversation.com/au/business/articles.atom',
         'region': Article.Region.AU,
         'category_base': 'Economy' # 전문가 기고/분석 -> Insight 확률 높음
@@ -50,6 +65,7 @@ RSS_FEEDS = [
     {
         # (2026-12-15) The Guardian AU(403 차단)의 분석 기사 역할을 대신
         'name': 'The Conversation AU (Tech)',
+        'terms': TERMS_OK,
         'url': 'https://theconversation.com/au/technology/articles.atom',
         'region': Article.Region.AU,
         'category_base': 'Technology'
@@ -61,42 +77,49 @@ RSS_FEEDS = [
     {
         # CC BY-ND: 출처와 링크를 달아 앞부분을 소개할 수 있다. 분석 비율 74%(표본 35개)
         'name': 'The Conversation US (Biz)',
+        'terms': TERMS_OK,
         'url': 'https://theconversation.com/us/business/articles.atom',
         'region': Article.Region.US,
         'category_base': 'Economy'
     },
     {
         'name': 'The Conversation US (Tech)',
+        'terms': TERMS_OK,
         'url': 'https://theconversation.com/us/technology/articles.atom',
         'region': Article.Region.US,
         'category_base': 'Technology'
     },
     {
         'name': 'The Conversation US (Politics)',
+        'terms': TERMS_OK,
         'url': 'https://theconversation.com/us/politics/articles.atom',
         'region': Article.Region.US,
         'category_base': 'Politics'
     },
     {
         'name': 'The Conversation US (Health)',
+        'terms': TERMS_OK,
         'url': 'https://theconversation.com/us/health/articles.atom',
         'region': Article.Region.US,
         'category_base': 'Health'
     },
     {
         'name': 'The Conversation US (Environment)',
+        'terms': TERMS_OK,
         'url': 'https://theconversation.com/us/environment/articles.atom',
         'region': Article.Region.US,
         'category_base': 'Science'
     },
     {
         'name': 'Fortune',
+        'terms': TERMS_CONFLICT,
         'url': 'https://fortune.com/feed/',
         'region': Article.Region.US,
         'category_base': 'Economy'
     },
     {
         'name': 'Vox',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.vox.com/rss/index.xml',
         'region': Article.Region.US,
         'category_base': 'General'
@@ -104,18 +127,21 @@ RSS_FEEDS = [
     {
         # 전체 피드(/feed/rss)는 제품 구매 안내가 많아 Business만 받는다
         'name': 'Wired Business',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.wired.com/feed/category/business/latest/rss',
         'region': Article.Region.US,
         'category_base': 'Technology'
     },
     {
         'name': 'Quanta Magazine',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.quantamagazine.org/feed/',
         'region': Article.Region.US,
         'category_base': 'Science'
     },
     {
         'name': 'CS Monitor',
+        'terms': TERMS_CONFLICT,
         'url': 'https://rss.csmonitor.com/feeds/all',
         'region': Article.Region.US,
         'category_base': 'General'
@@ -126,6 +152,7 @@ RSS_FEEDS = [
     # ==============================================================================
     {
         'name': 'GeekNews (Aggregator)',
+        'terms': TERMS_SILENT,
         'url': 'http://feeds.feedburner.com/geeknews-feed',
         'region': Article.Region.KR,
         'category_base': 'Technology'
@@ -133,12 +160,14 @@ RSS_FEEDS = [
     {
         # (2026-12-15) 우아한형제들 기술블로그(403 차단) 대체
         'name': 'Toss Tech Blog',
+        'terms': TERMS_SILENT,
         'url': 'https://toss.tech/rss.xml',
         'region': Article.Region.KR,
         'category_base': 'Technology' # 기업 기술 블로그 -> Insight/Tutorial
     },
     {
         'name': 'George Hotz Blog',
+        'terms': TERMS_SILENT,
         'url': 'https://geohot.github.io/blog/feed.xml',
         'region': Article.Region.AU, # 영어권 Insight
         'category_base': 'Technology'
@@ -146,6 +175,7 @@ RSS_FEEDS = [
     {
         # 링크가 외부 사이트라 본문을 못 가져오는 글이 많다(2026-12-15 시험 0/2). 가져온 것만 저장됨
         'name': 'Hacker News',
+        'terms': TERMS_CONFLICT,
         'url': 'http://news.ycombinator.com/rss',
         'region': Article.Region.AU, # 영어권 Tech (Global)
         'category_base': 'Technology'
@@ -156,30 +186,35 @@ RSS_FEEDS = [
     # ==============================================================================
     {
         'name': 'MK Enterprise (매경 기업)',
+        'terms': TERMS_UNVERIFIED,
         'url': 'https://www.mk.co.kr/rss/50100032/',
         'region': Article.Region.KR,
         'category_base': 'Economy'
     },
     {
         'name': 'MK Stock (매경 증권)',
+        'terms': TERMS_UNVERIFIED,
         'url': 'https://www.mk.co.kr/rss/50200011/',
         'region': Article.Region.KR,
         'category_base': 'Economy'
     },
     {
         'name': 'ETNews SW',
+        'terms': TERMS_CONFLICT,
         'url': 'http://rss.etnews.com/04.xml',
         'region': Article.Region.KR,
         'category_base': 'Technology'
     },
     {
         'name': 'ZDNet Korea',
+        'terms': TERMS_CONFLICT,
         'url': 'https://feeds.feedburner.com/zdkorea',
         'region': Article.Region.KR,
         'category_base': 'Technology'
     },
     {
         'name': 'Bloter',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.bloter.net/rss/allArticle.xml',
         'region': Article.Region.KR,
         'category_base': 'Technology'
@@ -187,12 +222,14 @@ RSS_FEEDS = [
     {
         # (2026-12-15) News.com.au Tech(RSS 주소가 웹페이지로 바뀌어 기사 0개) 대체
         'name': 'SMH Technology',
+        'terms': TERMS_UNVERIFIED,
         'url': 'https://www.smh.com.au/rss/technology.xml',
         'region': Article.Region.AU,
         'category_base': 'Technology'
     },
     {
         'name': 'iTnews AU',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.itnews.com.au/RSS/rss.ashx',
         'region': Article.Region.AU,
         'category_base': 'Technology'
@@ -200,6 +237,7 @@ RSS_FEEDS = [
     {
         # (2026-12-15) News.com.au Finance(기사 0개) 대체
         'name': 'SMH Business',
+        'terms': TERMS_UNVERIFIED,
         'url': 'https://www.smh.com.au/rss/business.xml',
         'region': Article.Region.AU,
         'category_base': 'Economy'
@@ -210,24 +248,28 @@ RSS_FEEDS = [
     # ==============================================================================
     {
         'name': 'Ars Technica',
+        'terms': TERMS_CONFLICT,
         'url': 'https://feeds.arstechnica.com/arstechnica/index',
         'region': Article.Region.US,
         'category_base': 'Technology'
     },
     {
         'name': 'The Verge',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.theverge.com/rss/index.xml',
         'region': Article.Region.US,
         'category_base': 'Technology'
     },
     {
         'name': 'CNBC Top News',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.cnbc.com/id/100003114/device/rss/rss.html',
         'region': Article.Region.US,
         'category_base': 'Economy'
     },
     {
         'name': 'NPR Business',
+        'terms': TERMS_CONFLICT,
         'url': 'https://feeds.npr.org/1006/rss.xml',
         'region': Article.Region.US,
         'category_base': 'Economy'
@@ -235,12 +277,14 @@ RSS_FEEDS = [
     {
         # CC BY-NC-ND, RSS로 가져다 싣는 것을 허용
         'name': 'KFF Health News',
+        'terms': TERMS_OK,
         'url': 'https://kffhealthnews.org/feed/',
         'region': Article.Region.US,
         'category_base': 'Health'
     },
     {
         'name': 'NPR News',
+        'terms': TERMS_CONFLICT,
         'url': 'https://feeds.npr.org/1001/rss.xml',
         'region': Article.Region.US,
         'category_base': 'General'
@@ -251,30 +295,35 @@ RSS_FEEDS = [
     # ==============================================================================
     {
         'name': 'ABC News AU (Just In)',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.abc.net.au/news/feed/51120/rss.xml',
         'region': Article.Region.AU,
         'category_base': 'General'
     },
     {
         'name': 'SBS News AU',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.sbs.com.au/news/topic/australia/feed',
         'region': Article.Region.AU,
         'category_base': 'General'
     },
     {
         'name': 'BBC News 코리아',
+        'terms': TERMS_UNVERIFIED,
         'url': 'https://feeds.bbci.co.uk/korean/rss.xml',
         'region': Article.Region.KR,
         'category_base': 'General'   # 국제 위주
     },
     {
         'name': 'Nocut News (Society)',
+        'terms': TERMS_CONFLICT,
         'url': 'https://rss.nocutnews.co.kr/category/society.xml',   # 2026-12 주소 변경 (예전 /news/society.xml은 404)
         'region': Article.Region.KR,
         'category_base': 'Society'
     },
     {
         'name': 'ABC Sports',
+        'terms': TERMS_CONFLICT,
         'url': 'https://www.abc.net.au/news/feed/45924/rss.xml',
         'region': Article.Region.AU,
         'category_base': 'Sports'
@@ -282,6 +331,7 @@ RSS_FEEDS = [
     {
         # 짧은 속보가 많다(2026-12-15 측정 45%가 500자 미만). rss_tasks.MIN_CONTENT_CHARS가 걸러 준다
         'name': 'Sports Donga',
+        'terms': TERMS_UNVERIFIED,
         'url': 'https://rss.donga.com/sports.xml',
         'region': Article.Region.KR,
         'category_base': 'Sports'
@@ -300,3 +350,8 @@ RSS_FEEDS = [
 #  - Slate·MIT Tech Review·TechCrunch: 약관에서 자동 수집이나 AI 활용을 금지
 #  - ProPublica: 자동으로 옮겨 싣는 것을 금지(CC BY-NC-ND), NYT: 본문 추출 실패, AP·Politico·Axios·The Hill: 403
 #  - Business Insider·CBS·ABC News·Time·Quartz·IEEE Spectrum: 속보나 홍보성 글이 많고 분석이 적음 (방침 1)
+
+
+def collectable_feeds(feeds=None):
+    """자동 수집해도 되는 피드: 약관이 허용한다고 확인한 것만."""
+    return [f for f in (RSS_FEEDS if feeds is None else feeds) if f.get('terms') == TERMS_OK]
